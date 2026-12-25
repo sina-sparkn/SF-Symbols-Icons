@@ -18,12 +18,12 @@ export function Footer() {
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs pr-16">
           <a
-            href="https://github.com/bradleyhodges/sfsymbols/blob/main/LICENSE"
+            href="https://github.com/sina-sparkn/SF-Symbols-Icons/blob/main/LICENSE"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] transition-colors"
           >
-            Package wrapper: MIT
+            License: MIT
           </a>
           <a
             href="https://www.apple.com/legal/sla/docs/xcode.pdf"
