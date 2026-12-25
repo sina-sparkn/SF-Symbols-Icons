@@ -57,7 +57,3 @@ npm run preview    # Preview production build
 - **Application source code:** Built by [Sina Zare](https://github.com/sina-sparkn). No repository `LICENSE` file is currently present; add one before assuming open-source redistribution terms.
 - **Upstream wrapper package:** [`@bradleyhodges/sfsymbols`](https://github.com/bradleyhodges/sfsymbols/blob/main/LICENSE) is published under the MIT License.
 - **SF Symbols artwork:** Copyright Apple Inc. The upstream package README explicitly warns that Apple SF Symbols are licensed for use **only on Apple platforms** under the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf). Non-Apple-platform redistribution of exported SVG/JSX/PNG artwork is **not** clearly permitted by Apple's license.
-
-## Legacy Assets Note
-
-`public/communication/` contains legacy static SVG files from an earlier iteration that are not referenced by the current app.

@@ -1,4 +1,5 @@
 import { SUGGESTED_SEARCHES } from "@/constants/symbols";
+import { SfIcon } from "@/components/ui/SfIcon";
 import type { Filters, LibraryView, SearchScope } from "@/types/symbol";
 
 type EmptyStateProps = {
@@ -60,22 +61,7 @@ export function EmptyState({
       <span className="pointer-events-none absolute bottom-4 right-4 w-3.5 h-3.5 border-b border-r border-[var(--line-strong)]" />
 
       <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center mb-5 shadow-[0_8px_24px_-12px_rgba(10,127,104,0.35)]">
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <line x1="20" y1="20" x2="16.2" y2="16.2" />
-          <line x1="8.5" y1="8.5" x2="13.5" y2="13.5" />
-          <line x1="13.5" y1="8.5" x2="8.5" y2="13.5" />
-        </svg>
+        <SfIcon name="exclamationMagnifyingglass" size={22} />
       </div>
 
       <p className="text-lg sm:text-xl font-bold tracking-[-0.025em] text-[var(--ink)] max-w-[34ch] break-words">

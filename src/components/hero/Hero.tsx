@@ -3,6 +3,7 @@ import gsap from "gsap";
 import { Categories, INITIAL_HERO_ICON } from "@/constants/symbols";
 import { loadIcons } from "@/services/symbolRepository";
 import { GlyphSvg } from "@/components/symbol-card/GlyphSvg";
+import { SfIcon } from "@/components/ui/SfIcon";
 import type { SymbolIcon } from "@/types/symbol";
 
 type HeroProps = {
@@ -233,21 +234,11 @@ export function Hero({
             className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent)] text-white text-sm font-semibold hover:bg-[var(--accent-hover)] transition-colors"
           >
             Browse symbols
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+            <SfIcon
+              name="arrowDown"
+              size={13}
               className="transition-transform duration-200 group-hover:translate-y-0.5"
-            >
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <polyline points="18 13 12 19 6 13" />
-            </svg>
+            />
           </button>
           <button
             type="button"

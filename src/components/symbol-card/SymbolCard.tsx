@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { SfIcon } from "@/components/ui/SfIcon";
 import { highlightSegments } from "@/lib/search/searchEngine";
 import { toJsx } from "@/services/export";
 import type { SymbolIcon } from "@/types/symbol";
@@ -63,21 +64,7 @@ export const SymbolCard = memo(function SymbolCard({
               : "bg-[var(--surface-elevated)] border-[var(--line)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
           }`}
         >
-          {isSelected && (
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          )}
+          {isSelected && <SfIcon name="checkmark" size={12} />}
         </button>
       )}
 
@@ -101,19 +88,7 @@ export const SymbolCard = memo(function SymbolCard({
             : "bg-[var(--surface-elevated)] border-[var(--line)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
         }`}
       >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill={isFavorite ? "currentColor" : "none"}
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-        </svg>
+        <SfIcon name={isFavorite ? "heartFill" : "heart"} size={12} />
       </button>
 
       <button
@@ -165,34 +140,9 @@ export const SymbolCard = memo(function SymbolCard({
           }`}
         >
           {isCopied ? (
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
+            <SfIcon name="checkmark" size={12} />
           ) : (
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
+            <SfIcon name="docOnDoc" size={13} />
           )}
           {isCopied ? "Copied" : "Copy JSX"}
         </button>

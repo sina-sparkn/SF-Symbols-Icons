@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { SfIcon } from "@/components/ui/SfIcon";
 
 const SHOW_AFTER_PX = 360;
 
@@ -89,21 +90,11 @@ export function BackToTop({ hidden = false }: { hidden?: boolean }) {
       style={{ opacity: 0, visibility: "hidden", pointerEvents: "none" }}
       className="group fixed bottom-5 right-5 z-30 w-11 h-11 rounded-full bg-[var(--surface)] border border-[var(--line)] shadow-[0_10px_28px_-10px_rgba(11,26,23,0.32)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--line-strong)] hover:text-[var(--accent)] active:scale-95 transition-colors"
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
+      <SfIcon
+        name="arrowUp"
+        size={15}
         className="transition-transform duration-200 group-hover:-translate-y-0.5"
-      >
-        <line x1="12" y1="19" x2="12" y2="5" />
-        <polyline points="6 11 12 5 18 11" />
-      </svg>
+      />
     </button>
   );
 }

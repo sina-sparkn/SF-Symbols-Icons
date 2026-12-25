@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { SfIcon } from "@/components/ui/SfIcon";
 import type { Filters, SearchScope } from "@/types/symbol";
 
 type ToolbarProps = {
@@ -84,21 +85,11 @@ export function Toolbar({
         {/* Search */}
         <div className="relative flex-1">
           <div className="flex items-center bg-[var(--surface)] border border-[var(--line)] rounded-xl focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-ring)] transition-all">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="ml-3.5 text-[var(--muted)] shrink-0"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <line x1="20" y1="20" x2="16.2" y2="16.2" />
-            </svg>
+            <SfIcon
+              name="magnifyingglass"
+              size={15}
+              className="ml-3.5 text-[var(--muted)]"
+            />
             <input
               ref={searchInputRef}
               onFocus={() => setSearchFocused(true)}

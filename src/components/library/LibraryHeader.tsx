@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { SfIcon } from "@/components/ui/SfIcon";
 import type { SymbolCollection } from "@/store/library";
 import type { LibraryView } from "@/types/symbol";
 
@@ -49,21 +50,11 @@ export function LibraryHeader({
         onClick={onBackToAll}
         className="group inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors mb-4"
       >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+        <SfIcon
+          name="arrowLeft"
+          size={13}
           className="transition-transform duration-200 group-hover:-translate-x-0.5"
-        >
-          <line x1="19" y1="12" x2="5" y2="12" />
-          <polyline points="12 19 5 12 12 5" />
-        </svg>
+        />
         All symbols
       </button>
 
@@ -145,20 +136,7 @@ export function LibraryHeader({
                   onClick={() => onDeleteCollection(col.id)}
                   className="pr-2.5 pl-0.5 py-1.5 opacity-65 hover:opacity-100 transition-opacity"
                 >
-                  <svg
-                    width="11"
-                    height="11"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
+                  <SfIcon name="xmark" size={10} />
                 </button>
               </div>
             );

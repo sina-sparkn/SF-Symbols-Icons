@@ -14,6 +14,7 @@ import type { SymbolCollection } from "@/store/library";
 import type { InspectorSurface, SymbolIcon } from "@/types/symbol";
 import { GlyphSvg } from "@/components/symbol-card/GlyphSvg";
 import { ColorPickerPopover } from "@/components/ui/ColorPickerPopover";
+import { SfIcon } from "@/components/ui/SfIcon";
 
 gsap.registerPlugin(useGSAP);
 
@@ -418,18 +419,7 @@ export function InspectorDrawer({
                       : "border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--paper)]"
                   }`}
                 >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill={isFavorite ? "currentColor" : "none"}
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                  </svg>
+                  <SfIcon name={isFavorite ? "heartFill" : "heart"} size={14} />
                 </button>
 
                 <button
@@ -439,19 +429,7 @@ export function InspectorDrawer({
                   title="Copy link"
                   className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--paper)] transition-colors"
                 >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                  </svg>
+                  <SfIcon name="link" size={14} />
                 </button>
 
                 {inspectorSource === "grid" && (
@@ -469,18 +447,7 @@ export function InspectorDrawer({
                       title="Previous symbol (←)"
                       className="hidden sm:flex w-8 h-8 rounded-lg border border-[var(--line)] items-center justify-center text-[var(--ink)] disabled:opacity-35 hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all"
                     >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="15 18 9 12 15 6" />
-                      </svg>
+                      <SfIcon name="chevronLeft" size={12} />
                     </button>
                     <button
                       type="button"
@@ -490,18 +457,7 @@ export function InspectorDrawer({
                       title="Next symbol (→)"
                       className="hidden sm:flex w-8 h-8 rounded-lg border border-[var(--line)] items-center justify-center text-[var(--ink)] disabled:opacity-35 hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all"
                     >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
+                      <SfIcon name="chevronRight" size={12} />
                     </button>
                   </>
                 )}
@@ -514,19 +470,7 @@ export function InspectorDrawer({
                   title="Close (Esc)"
                   className="ml-0.5 w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all"
                 >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
+                  <SfIcon name="xmark" size={12} />
                 </button>
               </div>
             </div>
@@ -720,21 +664,7 @@ export function InspectorDrawer({
                   onClick={() => onCopy(inspectorJsx, "Copied JSX")}
                   className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 h-10 px-2.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] active:scale-[0.98] transition-all"
                 >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="shrink-0"
-                  >
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
+                  <SfIcon name="docOnDoc" size={13} />
                   Copy JSX
                 </button>
                 <button
@@ -751,21 +681,7 @@ export function InspectorDrawer({
                   }
                   className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 h-10 px-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-xs font-semibold hover:border-[var(--ink)] active:scale-[0.98] transition-all"
                 >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="shrink-0"
-                  >
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
+                  <SfIcon name="docOnDoc" size={13} />
                   Copy SVG
                 </button>
                 <button
@@ -773,22 +689,7 @@ export function InspectorDrawer({
                   onClick={() => onCopy(selectedIcon.sourceName, "Copied name")}
                   className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 h-10 px-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-xs font-semibold hover:border-[var(--ink)] active:scale-[0.98] transition-all"
                 >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="shrink-0"
-                  >
-                    <polyline points="4 7 4 4 20 4 20 7" />
-                    <line x1="9" y1="20" x2="15" y2="20" />
-                    <line x1="12" y1="4" x2="12" y2="20" />
-                  </svg>
+                  <SfIcon name="textformat" size={15} />
                   Copy name
                 </button>
               </div>
