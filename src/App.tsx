@@ -1,142 +1,403 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useGSAP } from "@gsap/react";
 import "./App.css";
-import { motion, useScroll, useTransform, useInView } from "framer-motion";
-import { Categories, CategoryKeyMap, SKELETON_COUNT } from "./resurces";
+import { ColorPickerPopover } from "./ColorPickerPopover";
+import { NotFound } from "./NotFound";
+import { searchSymbols } from "./search";
+import { type Filters, usePreferencesStore } from "./store";
+import {
+  Categories,
+  CategoryKeyMap,
+  HERO_SPECIMENS,
+  INSPECTOR_SWATCHES,
+  SKELETON_COUNT,
+} from "./resurces";
+import {
+  type SymbolIcon,
+  iconCache,
+  isFilledIcon,
+  loadCategoryMappings,
+  loadIcons,
+  toJsx,
+  toSvg,
+} from "./symbols";
 
-type SymbolPath = {
-  d: string;
-  fill?: string;
-  fillOpacity?: number;
+gsap.registerPlugin(useGSAP, ScrollTrigger);
+
+type ToastState = {
+  message: string;
+  isError: boolean;
+  visible: boolean;
+  id: number;
 };
 
-type SymbolIcon = {
-  iconName: string;
-  sourceName: string;
-  viewBox: string;
-  svgPathData: SymbolPath[];
-};
+const ITEMS_PER_PAGE = 42;
+const RING_RADIUS = 20;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const SUGGESTED_SEARCHES = ["heart", "arrow right", "email", "star", "sun", "lock"];
 
-type CategoryMappings = Record<string, string[]>;
-
-type Filters = "All" | "Outline" | "Filled";
-
-type CopyState = {
-  isCopied: boolean;
-  name: string;
-  error: boolean;
-};
-
-const CDN_BASE =
-  "https://cdn.jsdelivr.net/npm/@bradleyhodges/sfsymbols@8.1.3/dist/module";
-const ITEMS_PER_PAGE = 30;
-const FILLED_RE = /Fill(?:ed)?(?=[A-Z0-9]|$)/;
-
-let categoryMappingsPromise: Promise<CategoryMappings> | null = null;
-const iconCache = new Map<string, SymbolIcon>();
-
-function loadCategoryMappings(): Promise<CategoryMappings> {
-  if (!categoryMappingsPromise) {
-    categoryMappingsPromise = import(/* @vite-ignore */ `${CDN_BASE}/_categories.js`)
-      .then((mod: { categoryMappings: CategoryMappings }) => mod.categoryMappings)
-      .catch((err) => {
-        categoryMappingsPromise = null;
-        throw err;
-      });
-  }
-  return categoryMappingsPromise;
+function isHomePath(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  return clean === "/";
 }
 
-async function loadIcons(names: string[]): Promise<SymbolIcon[]> {
-  const missing = names.filter((n) => !iconCache.has(n));
-  if (missing.length > 0) {
-    const results = await Promise.allSettled(
-      missing.map((name) =>
-        import(/* @vite-ignore */ `${CDN_BASE}/${name}.js`).then(
-          (mod: SymbolIcon) => ({
-            iconName: mod.iconName,
-            sourceName: mod.sourceName,
-            viewBox: mod.viewBox,
-            svgPathData: mod.svgPathData,
-          })
-        )
-      )
-    );
-    for (const res of results) {
-      if (res.status === "fulfilled" && res.value.iconName) {
-        iconCache.set(res.value.iconName, res.value);
-      }
-    }
-  }
-  return names.map((n) => iconCache.get(n)).filter((x): x is SymbolIcon => Boolean(x));
-}
+// SF Symbols Regular glyphs share a ~20pt metric unit; scale from viewBox so every glyph keeps matching optical size & stroke weight
+const SF_METRIC_UNIT = 20;
 
-function toDisplayName(iconName: string): string {
-  return iconName
-    .replace(/^sf/, "")
-    .replace(/([a-z])([A-Z])/g, "$1.$2")
-    .replace(/([a-zA-Z])([0-9])/g, "$1.$2")
-    .replace(/([0-9])([A-Z])/g, "$1.$2")
-    .toLowerCase();
-}
+function GlyphSvg({
+  icon,
+  size,
+  color,
+  className,
+}: {
+  icon: SymbolIcon;
+  size: number;
+  color?: string;
+  className?: string;
+}) {
+  const parts = icon.viewBox.trim().split(/\s+/).map(Number);
+  const vbW = parts[2] || SF_METRIC_UNIT;
+  const vbH = parts[3] || SF_METRIC_UNIT;
+  const rawW = (vbW / SF_METRIC_UNIT) * size;
+  const rawH = (vbH / SF_METRIC_UNIT) * size;
+  const clamp = Math.min(1, (size * 1.55) / rawW, (size * 1.28) / rawH);
 
-function isFilledIcon(iconName: string): boolean {
-  return FILLED_RE.test(iconName);
-}
-
-function toJsx(icon: SymbolIcon): string {
-  const paths = icon.svgPathData
-    .map((p) => {
-      const fill = p.fill ? ` fill="${p.fill}"` : "";
-      const opacity =
-        p.fillOpacity !== undefined ? ` fillOpacity={${p.fillOpacity}}` : "";
-      return `  <path d="${p.d}"${fill}${opacity} />`;
-    })
-    .join("\n");
-  return `<svg width="28" height="28" viewBox="${icon.viewBox}" fill="currentColor" xmlns="http://www.w3.org/2000/svg">\n${paths}\n</svg>`;
+  return (
+    <svg
+      width={rawW * clamp}
+      height={rawH * clamp}
+      viewBox={icon.viewBox}
+      fill={color ?? "currentColor"}
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className ? `max-w-full max-h-full ${className}` : "max-w-full max-h-full"}
+    >
+      {icon.svgPathData.map((path, idx) => (
+        <path
+          key={idx}
+          d={path.d}
+          fill={path.fill}
+          fillOpacity={path.fillOpacity}
+        />
+      ))}
+    </svg>
+  );
 }
 
 function App() {
+  const [isNotFound, setIsNotFound] = useState(() =>
+    typeof window !== "undefined" ? !isHomePath(window.location.pathname) : false
+  );
+
+  useEffect(() => {
+    const onPopState = () => setIsNotFound(!isHomePath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  if (isNotFound) {
+    return (
+      <NotFound
+        onGoHome={() => {
+          window.history.pushState({}, "", "/");
+          setIsNotFound(false);
+        }}
+      />
+    );
+  }
+
+  return <SymbolsApp />;
+}
+
+function SymbolsApp() {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const specimenCardRef = useRef<HTMLDivElement | null>(null);
+  const specimenGlyphRef = useRef<HTMLDivElement | null>(null);
+  const specimenSwapRef = useRef<HTMLDivElement | null>(null);
+  const specimenLabelRef = useRef<HTMLSpanElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const categoryBarRef = useRef<HTMLDivElement | null>(null);
+  const segmentTrackRef = useRef<HTMLDivElement | null>(null);
+  const segmentPillRef = useRef<HTMLDivElement | null>(null);
+  const drawerMountedRef = useRef(false);
+  const segmentRefs = useRef<Record<Filters, HTMLButtonElement | null>>({
+    All: null,
+    Outline: null,
+    Filled: null,
+  });
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const lastItemRef = useRef<HTMLDivElement | null>(null);
+  const backToTopRef = useRef<HTMLButtonElement | null>(null);
+  const progressCircleRef = useRef<SVGCircleElement | null>(null);
+  const drawerWrapRef = useRef<HTMLDivElement | null>(null);
+  const drawerBackdropRef = useRef<HTMLDivElement | null>(null);
+  const drawerPanelRef = useRef<HTMLElement | null>(null);
+  const inspectorGlyphRef = useRef<HTMLDivElement | null>(null);
+  const inspectorTitleRef = useRef<HTMLButtonElement | null>(null);
+  const stepDirectionRef = useRef<-1 | 0 | 1>(0);
+  const toastRef = useRef<HTMLDivElement | null>(null);
+  const toastIconRef = useRef<SVGPathElement | null>(null);
+  const toastTlRef = useRef<gsap.core.Timeline | null>(null);
+  const batchTriggersRef = useRef<ScrollTrigger[]>([]);
+  const copyTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const lastAnimatedBatchRef = useRef("");
+
+  // Hero specimen state (starts with instant icon, then cycles randomly across all 7,500+ icons)
+  const [heroIcon, setHeroIcon] = useState<SymbolIcon | null>(null);
+  const [isHeroHovered, setIsHeroHovered] = useState(false);
+  const allIconNamesRef = useRef<string[]>([]);
+  const nextHeroIconRef = useRef<SymbolIcon | null>(null);
+  const heroCycleBusyRef = useRef(false);
+  const heroSwapCountRef = useRef(0);
+
+  // Persisted user preferences (Zustand + localStorage)
+  const category = usePreferencesStore((s) => s.category);
+  const selectedOption = usePreferencesStore((s) => s.selectedOption);
+  const previewSize = usePreferencesStore((s) => s.previewSize);
+  const inspectorSize = usePreferencesStore((s) => s.inspectorSize);
+  const inspectorColor = usePreferencesStore((s) => s.inspectorColor);
+  const showGuides = usePreferencesStore((s) => s.showGuides);
+  const setCategory = usePreferencesStore((s) => s.setCategory);
+  const setSelectedOption = usePreferencesStore((s) => s.setSelectedOption);
+  const setPreviewSize = usePreferencesStore((s) => s.setPreviewSize);
+  const setInspectorSize = usePreferencesStore((s) => s.setInspectorSize);
+  const setInspectorColor = usePreferencesStore((s) => s.setInspectorColor);
+  const toggleGuides = usePreferencesStore((s) => s.toggleGuides);
+
+  // Library state
+  const [allSymbolNames, setAllSymbolNames] = useState<string[]>([]);
   const [categoryNames, setCategoryNames] = useState<string[]>([]);
   const [visibleIcons, setVisibleIcons] = useState<SymbolIcon[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedOption, setSelectedOption] = useState<Filters>("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const [category, setCategory] = useState("accessibility");
-  const [copied, setCopied] = useState<CopyState>({
-    isCopied: false,
-    name: "",
-    error: false,
-  });
+  const [searchScope, setSearchScope] = useState<"all" | "category">("all");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [copiedCard, setCopiedCard] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState>({
+    message: "",
+    isError: false,
+    visible: false,
+    id: 0,
+  });
 
-  const copyTimerRef = useRef<number | null>(null);
-  const lastItemRef = useRef<HTMLDivElement | null>(null);
-  const isInView = useInView(lastItemRef, { once: false });
+  // Inspector drawer state
+  const [selectedIcon, setSelectedIcon] = useState<SymbolIcon | null>(null);
+  const [inspectorSource, setInspectorSource] = useState<"hero" | "grid">("grid");
 
-  const { scrollY } = useScroll();
-  const scale = useTransform(scrollY, [300, 420], [0, 1]);
+  const isDrawerOpen = Boolean(selectedIcon);
+  const inspectorList = visibleIcons;
+  const inspectorIdx = selectedIcon
+    ? inspectorList.findIndex((i) => i.iconName === selectedIcon.iconName)
+    : -1;
 
+  const openInspector = useCallback((icon: SymbolIcon, source: "hero" | "grid") => {
+    stepDirectionRef.current = 0;
+    setInspectorSource(source);
+    setSelectedIcon(icon);
+  }, []);
+
+  const stepInspector = useCallback(
+    (delta: -1 | 1) => {
+      if (inspectorSource !== "grid" || inspectorList.length < 2 || inspectorIdx === -1) return;
+      stepDirectionRef.current = delta;
+      const nextIdx =
+        (inspectorIdx + delta + inspectorList.length) % inspectorList.length;
+      setSelectedIcon(inspectorList[nextIdx]);
+    },
+    [inspectorList, inspectorIdx, inspectorSource]
+  );
+
+  const showToast = useCallback((message: string, isError = false) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, isError, visible: true, id: Date.now() });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => ({ ...prev, visible: false }));
+    }, 1900);
+  }, []);
+
+  const pickRandomName = useCallback((exclude?: string): string | null => {
+    const pool = allIconNamesRef.current;
+    if (pool.length === 0) return null;
+    if (pool.length === 1) return pool[0];
+    let candidate = pool[Math.floor(Math.random() * pool.length)];
+    if (candidate === exclude) {
+      candidate = pool[(pool.indexOf(candidate) + 1) % pool.length];
+    }
+    return candidate;
+  }, []);
+
+  const prefetchNextHero = useCallback(
+    async (exclude?: string) => {
+      const nextName = pickRandomName(exclude);
+      if (!nextName) return;
+      try {
+        const [icon] = await loadIcons([nextName]);
+        if (icon) nextHeroIconRef.current = icon;
+      } catch {
+        // Silent prefetch failure; next cycle will retry
+      }
+    },
+    [pickRandomName]
+  );
+
+  const applyHeroIconSmooth = useCallback((nextIcon: SymbolIcon) => {
+    const swapEl = specimenSwapRef.current;
+    const labelEl = specimenLabelRef.current;
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (!swapEl || reduceMotion) {
+      setHeroIcon(nextIcon);
+      heroCycleBusyRef.current = false;
+      return;
+    }
+
+    const targets = labelEl ? [swapEl, labelEl] : [swapEl];
+    gsap.to(targets, {
+      autoAlpha: 0,
+      scale: 0.9,
+      y: -6,
+      duration: 0.16,
+      ease: "power2.in",
+      force3D: true,
+      overwrite: "auto",
+      onComplete: () => {
+        heroSwapCountRef.current += 1;
+        setHeroIcon(nextIcon);
+        // Incoming animation runs after React paints the new glyph (useEffect on heroIcon)
+      },
+    });
+  }, []);
+
+  const cycleHeroRandom = useCallback(async () => {
+    if (heroCycleBusyRef.current) return;
+    heroCycleBusyRef.current = true;
+
+    const prefetched = nextHeroIconRef.current;
+    if (prefetched) {
+      nextHeroIconRef.current = null;
+      applyHeroIconSmooth(prefetched);
+      void prefetchNextHero(prefetched.iconName);
+      return;
+    }
+
+    const nextName = pickRandomName(heroIcon?.iconName);
+    if (!nextName) {
+      heroCycleBusyRef.current = false;
+      return;
+    }
+    try {
+      const [icon] = await loadIcons([nextName]);
+      if (icon) {
+        applyHeroIconSmooth(icon);
+        void prefetchNextHero(icon.iconName);
+      } else {
+        heroCycleBusyRef.current = false;
+      }
+    } catch {
+      heroCycleBusyRef.current = false;
+    }
+  }, [applyHeroIconSmooth, heroIcon?.iconName, pickRandomName, prefetchNextHero]);
+
+  // Seed instant hero icon and build the full deduplicated symbol pool for random cycling
+  useEffect(() => {
+    let active = true;
+    loadIcons([HERO_SPECIMENS[0]])
+      .then((icons) => {
+        if (active && icons[0]) setHeroIcon(icons[0]);
+      })
+      .catch(() => {});
+
+    loadCategoryMappings()
+      .then((mappings) => {
+        if (!active) return;
+        const unique = Array.from(new Set(Object.values(mappings).flat()));
+        allIconNamesRef.current = unique;
+        setAllSymbolNames(unique);
+        void prefetchNextHero(HERO_SPECIMENS[0]);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [prefetchNextHero]);
+
+  // Gentle auto-cycle across all icons (paused while hovering or inspecting)
+  useEffect(() => {
+    if (!heroIcon || selectedIcon || isHeroHovered) return;
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+    const timer = window.setInterval(() => {
+      void cycleHeroRandom();
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, [heroIcon, selectedIcon, isHeroHovered, cycleHeroRandom]);
+
+  // Smooth phase-2 entrance after hero glyph swaps in (never fights cursor parallax layer)
+  useEffect(() => {
+    if (heroSwapCountRef.current === 0) return;
+    const swapEl = specimenSwapRef.current;
+    const labelEl = specimenLabelRef.current;
+    if (!swapEl) {
+      heroCycleBusyRef.current = false;
+      return;
+    }
+    const targets = labelEl ? [swapEl, labelEl] : [swapEl];
+    gsap.fromTo(
+      targets,
+      { autoAlpha: 0, scale: 0.92, y: 6 },
+      {
+        autoAlpha: 1,
+        scale: 1,
+        y: 0,
+        duration: 0.34,
+        ease: "power3.out",
+        force3D: true,
+        overwrite: "auto",
+        onComplete: () => {
+          heroCycleBusyRef.current = false;
+        },
+      }
+    );
+  }, [heroIcon]);
+
+  // Cleanup timers
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
+  }, []);
+
+  // Clear ScrollTrigger batch tracking whenever category/filter/search view resets
+  const clearCardBatches = useCallback(() => {
+    for (const st of batchTriggersRef.current) st.kill();
+    batchTriggersRef.current = [];
   }, []);
 
   // Load category index once and resolve the selected category's icon names
   useEffect(() => {
     let active = true;
+    clearCardBatches();
     setLoading(true);
     setError(null);
     setCategoryNames([]);
     setVisibleIcons([]);
     setCurrentPage(1);
     setSearchQuery("");
-    setSelectedOption("All");
+    lastAnimatedBatchRef.current = "";
 
     loadCategoryMappings()
       .then((mappings) => {
@@ -144,33 +405,38 @@ function App() {
         const key = CategoryKeyMap[category] ?? category;
         const names = mappings[key] ?? [];
         setCategoryNames(names);
-        if (names.length === 0) {
-          setLoading(false);
-        }
+        if (names.length === 0) setLoading(false);
       })
       .catch((err) => {
         if (!active) return;
         console.error(err);
-        setError("Could not load SF-Symbols from CDN. Check your connection and try again.");
+        setError(
+          "Could not load symbols from the CDN. Check your connection and retry."
+        );
         setLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [category, retryToken]);
+  }, [category, retryToken, clearCardBatches]);
 
-  // Derive filtered icon names cleanly (no stale state between search and filter)
   const filteredNames = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return categoryNames.filter((name) => {
+    const query = searchQuery.trim();
+    const basePool =
+      query && searchScope === "all" && allSymbolNames.length > 0
+        ? allSymbolNames
+        : categoryNames;
+
+    const styleFiltered = basePool.filter((name) => {
       if (selectedOption === "Filled" && !isFilledIcon(name)) return false;
       if (selectedOption === "Outline" && isFilledIcon(name)) return false;
-      if (!query) return true;
-      const display = iconCache.get(name)?.sourceName ?? toDisplayName(name);
-      return display.includes(query) || name.toLowerCase().includes(query);
+      return true;
     });
-  }, [categoryNames, searchQuery, selectedOption]);
+
+    if (!query) return styleFiltered;
+    return searchSymbols(styleFiltered, query);
+  }, [allSymbolNames, categoryNames, searchQuery, searchScope, selectedOption]);
 
   const targetCount = currentPage * ITEMS_PER_PAGE;
   const pageNames = useMemo(
@@ -179,7 +445,7 @@ function App() {
   );
   const hasMore = pageNames.length < filteredNames.length;
 
-  // Fetch only the currently visible slice (cached per icon, cancels stale requests)
+  // Fetch only the currently visible slice (cached per icon)
   useEffect(() => {
     let active = true;
     if (categoryNames.length === 0) return;
@@ -192,11 +458,8 @@ function App() {
 
     const needsFetch = pageNames.some((n) => !iconCache.has(n));
     if (needsFetch) {
-      if (currentPage === 1) {
-        setLoading(true);
-      } else {
-        setLoadingMore(true);
-      }
+      if (currentPage === 1) setLoading(true);
+      else setLoadingMore(true);
     }
 
     loadIcons(pageNames)
@@ -209,7 +472,7 @@ function App() {
       .catch((err) => {
         if (!active) return;
         console.error(err);
-        setError("Failed to load some icon modules from CDN.");
+        setError("Failed to load icon modules from the CDN.");
         setLoading(false);
         setLoadingMore(false);
       });
@@ -219,493 +482,1590 @@ function App() {
     };
   }, [pageNames, categoryNames.length, currentPage]);
 
+  // Infinite scroll via native IntersectionObserver
   useEffect(() => {
-    if (isInView && !loading && !loadingMore && hasMore) {
-      setCurrentPage((prev) => prev + 1);
-    }
-  }, [isInView, loading, loadingMore, hasMore]);
+    const sentinel = lastItemRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loading && !loadingMore && hasMore) {
+          setCurrentPage((prev) => prev + 1);
+        }
+      },
+      { rootMargin: "320px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, loadingMore, hasMore]);
 
-  const copyIconJsx = useCallback(async (icon: SymbolIcon) => {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
+  // Refresh ScrollTrigger when icon count changes
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => window.cancelAnimationFrame(id);
+  }, [visibleIcons.length, loading]);
+
+  // Global keyboard shortcuts: '/' focuses search, Escape closes inspector, Left/Right step glyphs
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (e.key === "/" && !inField && !selectedIcon) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "Escape" && selectedIcon) {
+        setSelectedIcon(null);
+      } else if (
+        selectedIcon &&
+        inspectorSource === "grid" &&
+        !inField &&
+        (e.key === "ArrowRight" || e.key === "ArrowLeft")
+      ) {
+        e.preventDefault();
+        stepInspector(e.key === "ArrowRight" ? 1 : -1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedIcon, inspectorSource, stepInspector]);
+
+  // Page-load GSAP choreography, hero cursor tilt, and scroll progress ring
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia();
+
+      mm.add(
+        {
+          reduceMotion: "(prefers-reduced-motion: reduce)",
+          canHover: "(hover: hover) and (pointer: fine)",
+        },
+        (context) => {
+          const reduceMotion = Boolean(context.conditions?.reduceMotion);
+          const canHover = Boolean(context.conditions?.canHover);
+
+          // Orchestrated hero entrance timeline
+          if (!reduceMotion) {
+            const tl = gsap.timeline({
+              defaults: { ease: "power3.out" },
+            });
+            tl.from(".hero-line", {
+              yPercent: 105,
+              duration: 0.78,
+              stagger: 0.08,
+            })
+              .from(
+                ".hero-fade",
+                {
+                  autoAlpha: 0,
+                  y: 16,
+                  duration: 0.6,
+                  stagger: 0.06,
+                  clearProps: "transform",
+                },
+                "-=0.45"
+              )
+              .from(
+                ".specimen-stage",
+                {
+                  autoAlpha: 0,
+                  scale: 0.94,
+                  y: 20,
+                  duration: 0.75,
+                  clearProps: "transform",
+                },
+                "-=0.55"
+              )
+              .from(
+                ".category-pill",
+                {
+                  autoAlpha: 0,
+                  y: 10,
+                  duration: 0.45,
+                  stagger: { amount: 0.25, from: "start" },
+                  ease: "power3.out",
+                  clearProps: "transform,opacity,visibility",
+                },
+                "-=0.45"
+              )
+              .from(
+                ".workbench-toolbar",
+                {
+                  autoAlpha: 0,
+                  y: 8,
+                  duration: 0.45,
+                  ease: "power3.out",
+                  clearProps: "transform,opacity,visibility",
+                },
+                "-=0.35"
+              );
+          }
+
+          // Interactive cursor tilt on the hero specimen card (quickTo for 60fps)
+          const card = specimenCardRef.current;
+          if (card && canHover && !reduceMotion) {
+            const rotX = gsap.quickTo(card, "rotationX", {
+              duration: 0.45,
+              ease: "power3.out",
+            });
+            const rotY = gsap.quickTo(card, "rotationY", {
+              duration: 0.45,
+              ease: "power3.out",
+            });
+            const glyphEl = specimenGlyphRef.current;
+            const gX = glyphEl
+              ? gsap.quickTo(glyphEl, "x", { duration: 0.45, ease: "power3.out" })
+              : null;
+            const gY = glyphEl
+              ? gsap.quickTo(glyphEl, "y", { duration: 0.45, ease: "power3.out" })
+              : null;
+
+            const onMove = (e: PointerEvent) => {
+              const rect = card.getBoundingClientRect();
+              const nx = (e.clientX - rect.left) / rect.width - 0.5;
+              const ny = (e.clientY - rect.top) / rect.height - 0.5;
+              rotY(nx * 14);
+              rotX(-ny * 12);
+              gX?.(nx * 14);
+              gY?.(ny * 10);
+            };
+            const onLeave = () => {
+              rotX(0);
+              rotY(0);
+              gX?.(0);
+              gY?.(0);
+            };
+
+            card.addEventListener("pointermove", onMove);
+            card.addEventListener("pointerleave", onLeave);
+            return () => {
+              card.removeEventListener("pointermove", onMove);
+              card.removeEventListener("pointerleave", onLeave);
+            };
+          }
+        }
+      );
+
+      // Gentle scroll-linked lift on hero specimen plate
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        if (specimenCardRef.current) {
+          gsap.to(".specimen-parallax", {
+            y: -34,
+            ease: "none",
+            scrollTrigger: {
+              trigger: ".hero-section",
+              start: "top top",
+              end: "bottom top",
+              scrub: 0.5,
+            },
+          });
+        }
+      });
+
+      // Back-to-top button visibility & live scroll progress ring
+      const btn = backToTopRef.current;
+      const ring = progressCircleRef.current;
+      if (btn && ring) {
+        gsap.set(btn, { autoAlpha: 0, scale: 0.88 });
+        gsap.set(ring, {
+          strokeDasharray: RING_CIRCUMFERENCE,
+          strokeDashoffset: RING_CIRCUMFERENCE,
+        });
+
+        let shown = false;
+        ScrollTrigger.create({
+          start: 0,
+          end: "max",
+          onUpdate: (self) => {
+            const offset = RING_CIRCUMFERENCE * (1 - self.progress);
+            gsap.set(ring, { strokeDashoffset: offset });
+            const shouldShow = self.scroll() > 360;
+            if (shouldShow !== shown) {
+              shown = shouldShow;
+              gsap.to(btn, {
+                autoAlpha: shouldShow ? 1 : 0,
+                scale: shouldShow ? 1 : 0.88,
+                duration: 0.25,
+                ease: "power2.out",
+                overwrite: "auto",
+              });
+            }
+          },
+        });
+      }
+
+      return () => mm.revert();
+    },
+    { scope: rootRef }
+  );
+
+  // Sliding active pill animation on All / Outline / Filled segmented control
+  useEffect(() => {
+    const positionPill = (instant: boolean) => {
+      const activeBtn = segmentRefs.current[selectedOption];
+      const pill = segmentPillRef.current;
+      if (!activeBtn || !pill) return;
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      gsap.to(pill, {
+        x: activeBtn.offsetLeft,
+        width: activeBtn.offsetWidth,
+        duration: instant || prefersReduced ? 0 : 0.32,
+        ease: "power3.out",
+        overwrite: "auto",
+      });
+    };
+    positionPill(false);
+    const onResize = () => positionPill(true);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [selectedOption]);
+
+  // Smooth ScrollTrigger.batch() reveal for every card (initial load + infinite scroll pages)
+  useEffect(() => {
+    if (loading || visibleIcons.length === 0 || !gridRef.current) return;
+
+    const batchKey = `${category}:${selectedOption}:${searchScope}:${searchQuery.trim()}`;
+    const isFreshView = lastAnimatedBatchRef.current !== batchKey;
+    if (isFreshView) {
+      clearCardBatches();
+      lastAnimatedBatchRef.current = batchKey;
+      gridRef.current
+        .querySelectorAll(".symbol-card")
+        .forEach((el) => el.removeAttribute("data-reveal-queued"));
     }
-    try {
-      await navigator.clipboard.writeText(toJsx(icon));
-      setCopied({ isCopied: true, name: icon.iconName, error: false });
-    } catch (err) {
-      console.error(err);
-      setCopied({ isCopied: false, name: icon.iconName, error: true });
+
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const unqueued = Array.from(
+      gridRef.current.querySelectorAll<HTMLElement>(
+        ".symbol-card:not([data-reveal-queued])"
+      )
+    );
+    if (unqueued.length === 0) return;
+
+    unqueued.forEach((el) => el.setAttribute("data-reveal-queued", "true"));
+
+    if (reduceMotion) {
+      gsap.set(unqueued, { autoAlpha: 1, y: 0, scale: 1 });
+      return;
     }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopied({ isCopied: false, name: "", error: false });
-    }, 1500);
+
+    gsap.set(unqueued, { autoAlpha: 0, y: 20, scale: 0.96 });
+
+    const revealBatch = (batch: Element[]) => {
+      gsap.to(batch, {
+        autoAlpha: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.5,
+        stagger: { each: 0.03, from: "start" },
+        ease: "power3.out",
+        force3D: true,
+        overwrite: "auto",
+        clearProps: "transform,opacity,visibility",
+      });
+    };
+
+    const created = ScrollTrigger.batch(unqueued, {
+      start: "top bottom+=80",
+      interval: 0.05,
+      batchMax: 12,
+      once: true,
+      onEnter: revealBatch,
+      onEnterBack: revealBatch,
+    });
+    batchTriggersRef.current.push(...created);
+    ScrollTrigger.refresh();
+  }, [loading, visibleIcons.length, category, selectedOption, searchScope, searchQuery, clearCardBatches]);
+
+  // Clean up all batch ScrollTriggers on unmount
+  useEffect(() => {
+    return () => clearCardBatches();
+  }, [clearCardBatches]);
+
+  // Animate Inspector Drawer open/close ONLY when open state flips (never on prev/next)
+  useEffect(() => {
+    const wrap = drawerWrapRef.current;
+    const backdrop = drawerBackdropRef.current;
+    const panel = drawerPanelRef.current;
+    if (!wrap || !backdrop || !panel) return;
+
+    if (!drawerMountedRef.current) {
+      drawerMountedRef.current = true;
+      if (!isDrawerOpen) {
+        gsap.set(backdrop, { autoAlpha: 0 });
+        gsap.set(panel, { xPercent: 100 });
+        gsap.set(wrap, { autoAlpha: 0, pointerEvents: "none" });
+        return;
+      }
+    }
+
+    document.body.style.overflow = isDrawerOpen ? "hidden" : "";
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (isDrawerOpen) {
+      gsap.set(wrap, { autoAlpha: 1, pointerEvents: "auto" });
+      if (reduceMotion) {
+        gsap.set(backdrop, { autoAlpha: 1 });
+        gsap.set(panel, { xPercent: 0 });
+      } else {
+        gsap.to(backdrop, {
+          autoAlpha: 1,
+          duration: 0.32,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+        gsap.to(panel, {
+          xPercent: 0,
+          duration: 0.48,
+          ease: "power4.out",
+          force3D: true,
+          overwrite: "auto",
+        });
+      }
+    } else if (reduceMotion) {
+      gsap.set(backdrop, { autoAlpha: 0 });
+      gsap.set(panel, { xPercent: 100 });
+      gsap.set(wrap, { autoAlpha: 0, pointerEvents: "none" });
+    } else {
+      const tl = gsap.timeline({
+        onComplete: () => {
+          gsap.set(wrap, { autoAlpha: 0, pointerEvents: "none" });
+        },
+      });
+      tl.to(panel, {
+        xPercent: 100,
+        duration: 0.28,
+        ease: "power3.inOut",
+        force3D: true,
+        overwrite: "auto",
+      }).to(
+        backdrop,
+        {
+          autoAlpha: 0,
+          duration: 0.24,
+          ease: "power2.in",
+          overwrite: "auto",
+        },
+        "<"
+      );
+    }
+  }, [isDrawerOpen]);
+
+  // Ensure body scroll lock & drawer tweens are cleaned up on unmount
+  useEffect(() => {
+    const panel = drawerPanelRef.current;
+    const backdrop = drawerBackdropRef.current;
+    return () => {
+      document.body.style.overflow = "";
+      if (panel) gsap.killTweensOf(panel);
+      if (backdrop) gsap.killTweensOf(backdrop);
+    };
   }, []);
+
+  // Smooth directional swap when stepping left/right inside the open drawer
+  useGSAP(
+    () => {
+      const glyph = inspectorGlyphRef.current;
+      const title = inspectorTitleRef.current;
+      const dir = stepDirectionRef.current;
+      if (!selectedIcon || dir === 0) return;
+      stepDirectionRef.current = 0;
+
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      if (reduceMotion) return;
+
+      if (glyph) {
+        gsap.fromTo(
+          glyph,
+          { autoAlpha: 0, x: dir * 28, scale: 0.94 },
+          {
+            autoAlpha: 1,
+            x: 0,
+            scale: 1,
+            duration: 0.28,
+            ease: "power3.out",
+            overwrite: "auto",
+            clearProps: "transform",
+          }
+        );
+      }
+      if (title) {
+        gsap.fromTo(
+          title,
+          { autoAlpha: 0, y: 4 },
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.22,
+            ease: "power2.out",
+            overwrite: "auto",
+            clearProps: "transform",
+          }
+        );
+      }
+    },
+    { dependencies: [selectedIcon?.iconName], scope: rootRef }
+  );
+
+  // Apple Dynamic Island-style toast with self-drawing checkmark
+  useEffect(() => {
+    const el = toastRef.current;
+    const check = toastIconRef.current;
+    if (!el) return;
+
+    toastTlRef.current?.kill();
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (toast.id === 0) return;
+
+    if (toast.visible) {
+      if (reduceMotion) {
+        gsap.set(el, { autoAlpha: 1, y: 0, scale: 1 });
+        if (check) gsap.set(check, { strokeDashoffset: 0 });
+        return;
+      }
+
+      const tl = gsap.timeline();
+      if (check) {
+        const len = check.getTotalLength ? check.getTotalLength() : 20;
+        gsap.set(check, { strokeDasharray: len, strokeDashoffset: len });
+      }
+      tl.fromTo(
+        el,
+        { autoAlpha: 0, y: 20, scale: 0.86 },
+        {
+          autoAlpha: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.42,
+          ease: "back.out(1.45)",
+          force3D: true,
+          overwrite: "auto",
+        }
+      );
+      if (check) {
+        tl.to(
+          check,
+          {
+            strokeDashoffset: 0,
+            duration: 0.28,
+            ease: "power2.out",
+          },
+          "-=0.22"
+        );
+      }
+      toastTlRef.current = tl;
+    } else if (reduceMotion) {
+      gsap.set(el, { autoAlpha: 0, y: 0, scale: 1 });
+    } else {
+      toastTlRef.current = gsap.timeline().to(el, {
+        autoAlpha: 0,
+        y: 12,
+        scale: 0.92,
+        duration: 0.22,
+        ease: "power3.in",
+        force3D: true,
+        overwrite: "auto",
+      });
+    }
+
+    return () => {
+      toastTlRef.current?.kill();
+    };
+  }, [toast]);
+
+  const copyText = useCallback(
+    async (text: string, label: string, cardId?: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(label);
+        if (cardId) {
+          if (copyTimerRef.current !== null) {
+            window.clearTimeout(copyTimerRef.current);
+          }
+          setCopiedCard(cardId);
+          copyTimerRef.current = window.setTimeout(() => {
+            setCopiedCard(null);
+          }, 1400);
+        }
+      } catch (err) {
+        console.error(err);
+        showToast("Clipboard unavailable", true);
+      }
+    },
+    [showToast]
+  );
+
+  const downloadSvg = useCallback(
+    (icon: SymbolIcon) => {
+      const svg = toSvg(icon, inspectorSize, inspectorColor);
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${icon.sourceName}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${icon.sourceName}.svg`);
+    },
+    [inspectorSize, inspectorColor, showToast]
+  );
+
+  const selectCategory = (item: string, btn: HTMLButtonElement | null) => {
+    setCategory(item);
+    btn?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  };
 
   const handleFilterChange = (next: Filters) => {
     setSelectedOption(next);
     setCurrentPage(1);
   };
 
+  const activeHero = heroIcon;
+  const inspectorJsx = selectedIcon
+    ? toJsx(selectedIcon, inspectorSize, "currentColor")
+    : "";
+
   return (
-    <main className="antialiased font-medium">
-      <img
-        className="bgImage w-96 h-96 hidden lg:block absolute -z-0 lg:top-16 top-[4.8rem] lg:right-40 right-0 lg:scale-110 scale-[0.60] origin-bottom"
-        src="/images/bgImage.webp"
-        alt="dashed SF-Symbols logo as the background image"
-      />
+    <div ref={rootRef} className="min-h-screen bg-[var(--paper)] text-[var(--ink)]">
+      {/* Top navigation */}
+      <header className="w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 pt-7 pb-4 flex items-center justify-between gap-4">
+        <a
+          href="/"
+          className="flex items-center gap-2.5 group shrink-0"
+          aria-label="SF Symbols home"
+        >
+          <img
+            src="/images/SF-Symbols.png"
+            alt=""
+            className="w-8 h-8 rounded-lg transition-transform duration-300 group-hover:scale-105"
+          />
+          <span className="text-lg font-bold tracking-[-0.025em] whitespace-nowrap">
+            SF Symbols 2.0
+          </span>
+        </a>
 
-      <section className="bg-gradient-to-t from-teal-100 to-white">
-        <header className="flex items-center relative justify-between mx-5 md:mx-20 lg:mx-40 my-10">
+        <nav className="flex items-center gap-2 shrink-0">
           <a
-            href="https://sf-symbols.vercel.app"
-            className="flex items-center gap-3 relative active:scale-95 duration-200"
+            href="https://github.com/sina-sparkn/SF-Symbols-Icons"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[var(--ink)] text-white hover:bg-[var(--accent)] transition-colors"
           >
-            <div className="absolute bg-transparent rounded-xl w-full h-full" />
-
-            <img
-              src="/images/SF-Symbols.png"
-              alt="SF-Symbols Logo"
-              className="h-10 w-10 lg:w-11 lg:h-11"
-            />
-
-            <h1 className="text-3xl font-bold">SF-Symbols</h1>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:fill-[var(--mint)] group-hover:stroke-[var(--mint)]"
+            >
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+            <span>
+              <span className="hidden sm:inline">Star on </span>GitHub
+            </span>
           </a>
-        </header>
+        </nav>
+      </header>
 
-        <div className="mb-32 mx-5 md:mx-20 lg:mx-40 flex flex-col gap-1.5 text-zinc-600 text-sm relative">
-          <div className="flex flex-wrap gap-2">
-            <p>7000+ Symbols</p> - <p>React Compatible</p> -
-            <div>
-              Code by{" "}
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://www.sinasparkn.pro/"
-                className="hover:text-[#FF2A17] duration-200"
-              >
-                Sina Sparkn
-              </a>
-            </div>
+      {/* Optical Foundry Hero */}
+      <section className="hero-section w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 pt-6 pb-10 md:pt-12 md:pb-14 lg:pt-16 lg:pb-20 grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="md:col-span-7 flex flex-col items-start">
+          <div className="overflow-hidden pb-3 pr-3">
+            <h1 className="hero-line text-[clamp(2.5rem,6.2vw,5.6rem)] font-bold tracking-[-0.04em] leading-[1.08] text-[var(--ink)]">
+              SF Symbols 2.0
+            </h1>
           </div>
-          <div className="flex gap-2.5 items-center mt-2">
-            <a
-              href="https://github.com/sina-sparkn/SF-Symbols-Icons"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:bg-teal-200 duration-200 flex w-fit items-center gap-2 border border-zinc-500 bg-teal-300 rounded-lg px-5 py-2 text-zinc-900 "
+          <div className="overflow-hidden pb-2">
+            <p className="hero-line text-sm sm:text-base font-medium tracking-[-0.01em] leading-relaxed text-[rgba(11,26,23,0.52)] mt-1 max-w-[52ch]">
+              7,500+ icons across {Categories.length} categories, ready as React
+              JSX or SVG.
+            </p>
+          </div>
+          <div className="hero-fade flex flex-wrap items-center gap-3 mt-6 md:mt-7">
+            <button
+              type="button"
+              onClick={() => {
+                document
+                  .getElementById("library")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent)] text-white text-sm font-semibold hover:bg-[var(--accent-hover)] transition-colors"
             >
+              Browse symbols
               <svg
-                xmlns="http://www.w3.org/2000/svg"
-                height="1em"
-                viewBox="0 0 496 512"
-                className="w-5 h-5"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="transition-transform duration-200 group-hover:translate-y-0.5"
               >
-                <path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z" />
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="18 13 12 19 6 13" />
               </svg>
-              Give it a Star
-            </a>
-            <a
-              target="_blank"
-              rel="noopener noreferrer"
-              href="https://www.figma.com/community/file/886999666531731323"
-              className="hover:bg-teal-200 duration-200 flex w-fit items-center gap-2 border border-zinc-500 rounded-lg px-5 py-2 text-zinc-900 "
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeHero) {
+                  openInspector(activeHero, "hero");
+                }
+              }}
+              className="px-5 py-2.5 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-sm font-medium hover:border-[var(--ink)] transition-colors"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                height="1em"
-                viewBox="0 0 384 512"
-                className="w-4 h-4"
-              >
-                <path d="M14 95.7924C14 42.8877 56.8878 0 109.793 0H274.161C327.066 0 369.954 42.8877 369.954 95.7924C369.954 129.292 352.758 158.776 326.711 175.897C352.758 193.019 369.954 222.502 369.954 256.002C369.954 308.907 327.066 351.795 274.161 351.795H272.081C247.279 351.795 224.678 342.369 207.666 326.904V415.167C207.666 468.777 163.657 512 110.309 512C57.5361 512 14 469.243 14 416.207C14 382.709 31.1945 353.227 57.2392 336.105C31.1945 318.983 14 289.5 14 256.002C14 222.502 31.196 193.019 57.2425 175.897C31.196 158.776 14 129.292 14 95.7924ZM176.288 191.587H109.793C74.2172 191.587 45.3778 220.427 45.3778 256.002C45.3778 291.44 73.9948 320.194 109.381 320.416C109.518 320.415 109.655 320.415 109.793 320.415H176.288V191.587ZM207.666 256.002C207.666 291.577 236.505 320.417 272.081 320.417H274.161C309.737 320.417 338.576 291.577 338.576 256.002C338.576 220.427 309.737 191.587 274.161 191.587H272.081C236.505 191.587 207.666 220.427 207.666 256.002ZM109.793 351.795C109.655 351.795 109.518 351.794 109.381 351.794C73.9948 352.015 45.3778 380.769 45.3778 416.207C45.3778 451.652 74.6025 480.622 110.309 480.622C146.591 480.622 176.288 451.186 176.288 415.167V351.795H109.793ZM109.793 31.3778C74.2172 31.3778 45.3778 60.2173 45.3778 95.7924C45.3778 131.368 74.2172 160.207 109.793 160.207H176.288V31.3778H109.793ZM207.666 160.207H274.161C309.737 160.207 338.576 131.368 338.576 95.7924C338.576 60.2173 309.737 31.3778 274.161 31.3778H207.666V160.207Z" />
-              </svg>
-              Get figma file
-            </a>
+              Open inspector
+            </button>
           </div>
         </div>
 
-        <section className="flex flex-col gap-3 mx-5 md:mx-20 lg:mx-40 relative">
-          <div className="flex items-end gap-1 relative w-fit">
-            <h2 className="uppercase text-xs font-semibold text-black/70">
-              <span className="bg-teal-200 px-2 py-[0.08rem] text-teal-800 rounded-full">
-                {Categories.length}
-              </span>{" "}
-              <span>Categories</span>
-            </h2>
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-3.5 h-3.5 mb-[0.08rem]"
-            >
-              <path
-                d="M22.3086 9.41797C22.3086 8.77344 21.8047 8.30469 21.2422 8.30469C20.668 8.30469 20.1875 8.80859 20.1875 9.37109V13.6953L20.3984 19.168L18.4648 16.9883L6.82812 5.35156C6.61719 5.14063 6.35938 5.03516 6.08984 5.03516C5.50391 5.03516 5 5.57422 5 6.13672C5 6.38281 5.11719 6.66406 5.32812 6.875L16.9414 18.5L19.1211 20.4219L13.4023 20.2344H9.32422C8.77344 20.2344 8.26953 20.7148 8.26953 21.2773C8.26953 21.8398 8.71484 22.332 9.37109 22.332H21.1602C21.8633 22.332 22.2969 21.875 22.2969 21.207L22.3086 9.41797Z"
-                fill="#00000097"
-              />
-            </svg>
-          </div>
+        {/* Interactive Optical Specimen Plate */}
+        <div className="md:col-span-5 specimen-perspective specimen-parallax flex justify-center md:justify-end">
+          <div
+            ref={specimenCardRef}
+            onPointerEnter={() => setIsHeroHovered(true)}
+            onPointerLeave={() => setIsHeroHovered(false)}
+            onClick={() => {
+              void cycleHeroRandom();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                void cycleHeroRandom();
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label={
+              activeHero
+                ? `Preview next specimen glyph (showing ${activeHero.sourceName})`
+                : "Optical glyph specimen preview"
+            }
+            className="specimen-stage drafting-canvas relative w-full max-w-[390px] rounded-2xl border border-[var(--line)] shadow-[0_24px_60px_-32px_rgba(11,26,23,0.22)] overflow-hidden cursor-pointer select-none flex flex-col"
+          >
+            {/* Framed glyph area with corner registration marks */}
+            <div className="relative flex-1 min-h-[210px] sm:min-h-[240px] flex items-center justify-center">
+              {/* Registration corner marks cleanly framing glyph canvas */}
+              <span className="pointer-events-none absolute top-3.5 left-3.5 w-3 h-3 border-t border-l border-[var(--line-strong)]" />
+              <span className="pointer-events-none absolute top-3.5 right-3.5 w-3 h-3 border-t border-r border-[var(--line-strong)]" />
+              <span className="pointer-events-none absolute bottom-3.5 left-3.5 w-3 h-3 border-b border-l border-[var(--line-strong)]" />
+              <span className="pointer-events-none absolute bottom-3.5 right-3.5 w-3 h-3 border-b border-r border-[var(--line-strong)]" />
 
-          <div className="relative">
-            <div className="pointer-events-none absolute w-10 h-10 bg-gradient-to-l from-teal-100 to-transparent right-0 top-0" />
-            <ul className="grid grid-flow-col items-center gap-3 w-full pb-4 overflow-x-auto">
-              {Categories.map((item) => (
-                <li key={item}>
-                  <button
-                    type="button"
-                    aria-pressed={category === item}
-                    onClick={() => setCategory(item)}
-                    className={`cursor-pointer border border-teal-400 px-5 py-1.5 rounded-lg w-max duration-150 ${
-                      category !== item ? "hover:bg-teal-200" : "bg-teal-200"
-                    }`}
-                  >
-                    <span
-                      className={`capitalize ${
-                        category === item ? "text-teal-700" : ""
-                      }`}
-                    >
-                      {item}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      </section>
-
-      <section className="searchF z-50 w-full sticky h-full -top-1">
-        <section className="w-full h-full p-5 flex flex-col lg:flex-row lg:items-center text-zinc-600 mb-3 shadow bg-white md:px-20 lg:px-40">
-          <div className="flex items-center w-full">
-            <div className="w-5 h-5">
-              <svg
-                width="28"
-                height="28"
-                viewBox="0 0 28 28"
-                fill="none"
-                className="w-full h-full"
-                xmlns="http://www.w3.org/2000/svg"
+              {/* Outer layer handles cursor parallax; inner layer handles silky swap */}
+              <div
+                ref={specimenGlyphRef}
+                style={{ color: inspectorColor }}
+                className="relative z-10 flex items-center justify-center transition-colors duration-200 will-change-transform"
               >
-                <g clipPath="url(#clip0_2124_88631)">
-                  <path
-                    d="M3 11.3516C3 16.5078 7.19531 20.7031 12.3516 20.7031C14.3906 20.7031 16.2539 20.0469 17.7891 18.9453L23.5547 24.7227C23.8242 24.9922 24.1758 25.1211 24.5508 25.1211C25.3477 25.1211 25.8984 24.5234 25.8984 23.7383C25.8984 23.3633 25.7578 23.0234 25.5117 22.7773L19.7812 17.0117C20.9883 15.4414 21.7031 13.4844 21.7031 11.3516C21.7031 6.19531 17.5078 2 12.3516 2C7.19531 2 3 6.19531 3 11.3516ZM5.00391 11.3516C5.00391 7.29688 8.29688 4.00391 12.3516 4.00391C16.4062 4.00391 19.6992 7.29688 19.6992 11.3516C19.6992 15.4062 16.4062 18.6992 12.3516 18.6992C8.29688 18.6992 5.00391 15.4062 5.00391 11.3516Z"
-                    fill="gray"
-                    fillOpacity="1"
-                  />
-                </g>
-                <defs>
-                  <clipPath id="clip0_2124_88631">
-                    <rect
-                      width="22.8984"
-                      height="23.1211"
-                      fill="white"
-                      transform="translate(3 2)"
-                    />
-                  </clipPath>
-                </defs>
-              </svg>
+                <div
+                  ref={specimenSwapRef}
+                  className="flex items-center justify-center will-change-transform"
+                >
+                  {activeHero ? (
+                    <GlyphSvg icon={activeHero} size={108} />
+                  ) : (
+                    <div className="w-24 h-24 rounded-2xl bg-[var(--paper)] animate-pulse" />
+                  )}
+                </div>
+              </div>
             </div>
 
+            <div className="relative z-10 border-t border-[var(--line)] bg-[rgba(255,255,255,0.92)] px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <span
+                ref={specimenLabelRef}
+                className="font-mono-code text-[var(--ink)] truncate will-change-transform origin-left"
+              >
+                {activeHero?.sourceName ?? "loading"}
+              </span>
+              <span className="text-[var(--muted)] shrink-0">
+                Click to cycle
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Category Rail */}
+      <section
+        id="library"
+        className="w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 pb-3"
+      >
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold text-[var(--ink)]">
+            Categories
+            <span className="ml-2 font-normal text-[var(--muted)]">
+              {Categories.length}
+            </span>
+          </h2>
+        </div>
+
+        <div className="relative">
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[var(--paper)] to-transparent z-10" />
+          <div
+            ref={categoryBarRef}
+            className="category-scroll flex items-center gap-1.5 overflow-x-auto pb-2"
+          >
+            {Categories.map((item) => {
+              const isActive = category === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={(e) => selectCategory(item, e.currentTarget)}
+                  className={`category-pill shrink-0 px-3.5 py-1.5 rounded-full text-sm font-medium capitalize transition-colors border ${
+                    isActive
+                      ? "bg-[var(--accent)] text-white border-[var(--accent)]"
+                      : "bg-[var(--surface)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)] hover:border-[var(--line-strong)]"
+                  }`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Sticky Frosted Workbench Toolbar */}
+      <div className="workbench-toolbar sticky top-0 z-30 border-y border-[var(--line)] bg-[rgba(246,247,249,0.86)] backdrop-blur-xl">
+        <div className="w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 py-3 flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+          {/* Search */}
+          <div className="relative flex-1 flex items-center bg-[var(--surface)] border border-[var(--line)] rounded-xl focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[rgba(10,127,104,0.18)] transition-all">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="ml-3.5 text-[var(--muted)] shrink-0"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.2" y2="16.2" />
+            </svg>
             <input
+              ref={searchInputRef}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full p-3 py-4 focus:outline-none rounded-xl mx-1"
-              placeholder={`Search ${category} symbols ...`}
-              aria-label={`Search ${category} symbols`}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && searchQuery) {
+                  setSearchQuery("");
+                  setCurrentPage(1);
+                }
+              }}
+              value={searchQuery}
               type="search"
               name="search"
-              value={searchQuery}
+              placeholder={
+                searchScope === "all"
+                  ? "Search all 7,500+ symbols (try email, trash, arrow right)"
+                  : `Search ${category}`
+              }
+              aria-label="Search symbols"
+              className="w-full bg-transparent px-3 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
             />
+            {searchQuery ? (
+              <div className="flex items-center gap-1 mr-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchScope((s) => (s === "all" ? "category" : "all"));
+                    setCurrentPage(1);
+                  }}
+                  title="Toggle search scope"
+                  className="hidden sm:inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium border border-[var(--line)] bg-[var(--paper)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--line-strong)] transition-colors capitalize"
+                >
+                  {searchScope === "all" ? "All" : category}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCurrentPage(1);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="px-2 py-0.5 rounded-md text-xs text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--paper)] transition-colors"
+                >
+                  Clear
+                </button>
+              </div>
+            ) : (
+              <kbd className="hidden sm:inline-flex mr-3 px-1.5 py-0.5 rounded border border-[var(--line)] bg-[var(--paper)] text-[11px] font-mono-code text-[var(--muted)]">
+                /
+              </kbd>
+            )}
           </div>
 
-          <div className="flex flex-col text-black mt-2 lg:mt-0">
-            <div className="flex" role="group" aria-label="Symbol style filter">
-              {(["All", "Outline", "Filled"] as Filters[]).map((option, idx) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={selectedOption === option}
-                  onClick={() => handleFilterChange(option)}
-                  className={`border border-teal-200 w-full lg:px-7 py-2 duration-200 ${
-                    idx === 0 ? "rounded-l-lg" : idx === 2 ? "rounded-r-lg" : ""
-                  } ${
-                    selectedOption !== option
-                      ? "hover:bg-teal-100"
-                      : "bg-teal-100 text-teal-600"
-                  }`}
-                >
-                  {option}
-                </button>
-              ))}
+          <div className="flex items-center justify-between lg:justify-end gap-3">
+            {/* Segmented filter with GSAP sliding pill */}
+            <div
+              ref={segmentTrackRef}
+              role="group"
+              aria-label="Symbol style filter"
+              className="relative inline-flex items-center p-1 rounded-xl bg-[var(--surface)] border border-[var(--line)] shrink-0"
+            >
+              <div
+                ref={segmentPillRef}
+                aria-hidden="true"
+                className="absolute top-1 bottom-1 left-0 rounded-lg bg-[var(--ink)] pointer-events-none"
+              />
+              {(["All", "Outline", "Filled"] as Filters[]).map((option) => {
+                const active = selectedOption === option;
+                return (
+                  <button
+                    key={option}
+                    ref={(el) => {
+                      segmentRefs.current[option] = el;
+                    }}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleFilterChange(option)}
+                    className={`relative z-10 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? "text-white"
+                        : "text-[var(--muted)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {option}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* Live optical preview size */}
+              <label className="hidden sm:flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--muted)]">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={24}
+                  max={72}
+                  step={2}
+                  value={previewSize}
+                  onChange={(e) => setPreviewSize(Number(e.target.value))}
+                  className="optical-slider w-20"
+                />
+                <span className="font-mono-code text-[var(--ink)] w-6 text-right tabular-nums">
+                  {previewSize}
+                </span>
+              </label>
+
+              {/* Count */}
+              <div className="text-xs font-medium text-[var(--muted)] whitespace-nowrap text-right tabular-nums">
+                {loading
+                  ? "Loading"
+                  : `${filteredNames.length.toLocaleString()} symbols`}
+              </div>
             </div>
           </div>
-        </section>
-      </section>
+        </div>
+      </div>
 
-      <section className="mx-5 md:mx-20 lg:mx-40 mt-12 mb-10">
+      {/* Specimen Grid */}
+      <main className="w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 pt-8 pb-20">
         {error && (
-          <div className="w-full m-auto text-zinc-600 flex flex-col gap-4 items-center justify-center mt-5 mb-2 h-48 text-center">
-            <p>{error}</p>
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-6 py-16 text-center flex flex-col items-center gap-4">
+            <p className="text-sm text-[var(--ink)] max-w-md">{error}</p>
             <button
               type="button"
               onClick={() => setRetryToken((t) => t + 1)}
-              className="border border-teal-400 bg-teal-200 hover:bg-teal-300 text-teal-900 rounded-lg px-5 py-2 duration-200"
+              className="px-4 py-2 rounded-full bg-[var(--accent)] text-white text-sm font-medium hover:bg-[var(--accent-hover)] transition-colors"
             >
               Retry
             </button>
           </div>
         )}
 
-        {!error && (
-          <div
-            className={`grid ${
-              !loading && filteredNames.length === 0
-                ? "grid-cols-1"
-                : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7"
-            } w-full justify-items-center content-center place-items-center place-content-center gap-y-7`}
-          >
-            {!loading && filteredNames.length === 0 && (
-              <div className="w-full m-auto text-zinc-500 flex flex-col gap-4 items-center justify-center mt-5 mb-2 h-48 text-center">
-                <svg
-                  className="w-7 h-7"
-                  width="28"
-                  height="28"
-                  viewBox="0 0 28 28"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M7.20948 24.4712H9.74073C9.98682 24.4712 10.1626 24.5415 10.3384 24.7173L12.1431 26.5103C13.6196 27.9985 14.9907 27.9868 16.4673 26.5103L18.272 24.7173C18.4478 24.5415 18.6235 24.4712 18.8696 24.4712H21.4009C23.4985 24.4712 24.4712 23.5103 24.4712 21.4009V18.8696C24.4712 18.6235 24.5415 18.4595 24.7173 18.272L26.4985 16.4673C27.9868 14.9907 27.9751 13.6314 26.4985 12.1431L24.7173 10.3384C24.5415 10.1626 24.4712 9.98682 24.4712 9.75245V7.20948C24.4712 5.12354 23.5103 4.13916 21.4009 4.13916H18.8696C18.6235 4.13916 18.4478 4.08057 18.272 3.90479L16.4673 2.11182C14.9907 0.623539 13.6196 0.635258 12.1431 2.11182L10.3384 3.90479C10.1626 4.08057 9.98682 4.13916 9.74073 4.13916H7.20948C5.11182 4.13916 4.13916 5.1001 4.13916 7.20948V9.75245C4.13916 9.98682 4.08057 10.1626 3.90479 10.3384L2.11182 12.1431C0.623539 13.6314 0.635258 14.9907 2.11182 16.4673L3.90479 18.272C4.08057 18.4595 4.13916 18.6235 4.13916 18.8696V21.4009C4.13916 23.4985 5.11182 24.4712 7.20948 24.4712ZM7.20948 22.6079C6.16651 22.6079 6.00245 22.4439 6.00245 21.4009V18.2485C6.00245 17.897 5.89698 17.6274 5.63916 17.3696L3.42432 15.1665C2.68604 14.4165 2.68604 14.2056 3.42432 13.4556L5.63916 11.2524C5.89698 10.9946 6.00245 10.7251 6.00245 10.3618V7.20948C6.00245 6.15479 6.15479 6.00245 7.20948 6.00245H10.3618C10.7251 6.00245 10.9946 5.9087 11.2524 5.63916L13.4556 3.42432C14.2056 2.68604 14.4165 2.68604 15.1548 3.42432L17.3696 5.63916C17.6157 5.9087 17.897 6.00245 18.2485 6.00245H21.4009C22.4439 6.00245 22.6079 6.16651 22.6079 7.20948V10.3618C22.6079 10.7251 22.7251 10.9946 22.9829 11.2524L25.1978 13.4556C25.936 14.2056 25.936 14.4165 25.1978 15.1665L22.9829 17.3696C22.7251 17.6274 22.6079 17.897 22.6079 18.2485V21.4009C22.6079 22.4439 22.4439 22.6079 21.4009 22.6079H18.2485C17.897 22.6079 17.6157 22.7134 17.3696 22.9829L15.1548 25.1978C14.4165 25.936 14.2056 25.936 13.4556 25.1978L11.2524 22.9829C10.9946 22.7134 10.7251 22.6079 10.3618 22.6079H7.20948Z"
-                    fill="currentColor"
-                  />
-                  <path
-                    d="M10.3154 19.2681C10.585 19.2681 10.8193 19.1626 10.9951 18.9751L14.3115 15.647L17.6514 18.9751C17.8272 19.1509 18.0498 19.2681 18.3194 19.2681C18.835 19.2681 19.2569 18.8345 19.2569 18.3189C19.2569 18.0493 19.1631 17.8384 18.9756 17.6509L15.6475 14.3228L18.9873 10.9712C19.1865 10.772 19.2686 10.5728 19.2686 10.3149C19.2686 9.78759 18.8467 9.37744 18.3311 9.37744C18.085 9.37744 17.8858 9.47119 17.6865 9.6704L14.3115 13.0103L10.9717 9.68212C10.7959 9.49462 10.585 9.40087 10.3154 9.40087C9.7998 9.40087 9.37793 9.79931 9.37793 10.3267C9.37793 10.5845 9.48339 10.8071 9.65918 10.9829L12.9873 14.3228L9.65918 17.6626C9.48339 17.8384 9.37793 18.061 9.37793 18.3189C9.37793 18.8345 9.7998 19.2681 10.3154 19.2681Z"
-                    fill="currentColor"
-                  />
-                </svg>
-                {searchQuery.trim()
-                  ? `no SF-Symbols for "${searchQuery}"`
-                  : `no ${selectedOption.toLowerCase()} SF-Symbols in ${category}`}
-              </div>
-            )}
+        {!error && !loading && filteredNames.length === 0 && (
+          <div className="drafting-canvas relative rounded-3xl border border-[var(--line)] px-6 py-16 sm:py-20 text-center flex flex-col items-center overflow-hidden">
+            <span className="pointer-events-none absolute top-4 left-4 w-3.5 h-3.5 border-t border-l border-[var(--line-strong)]" />
+            <span className="pointer-events-none absolute top-4 right-4 w-3.5 h-3.5 border-t border-r border-[var(--line-strong)]" />
+            <span className="pointer-events-none absolute bottom-4 left-4 w-3.5 h-3.5 border-b border-l border-[var(--line-strong)]" />
+            <span className="pointer-events-none absolute bottom-4 right-4 w-3.5 h-3.5 border-b border-r border-[var(--line-strong)]" />
 
-            {(loading || filteredNames.length > 0) && (
-              <div key={category}>
-                <h3 className="capitalize p-1.5 relative text-inherit text-center text-zinc-700 font-semibold duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex flex-col items-center gap-1 justify-center">
-                  <motion.span
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
+            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center mb-5 shadow-[0_8px_24px_-12px_rgba(10,127,104,0.35)]">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <line x1="20" y1="20" x2="16.2" y2="16.2" />
+                <line x1="8.5" y1="8.5" x2="13.5" y2="13.5" />
+                <line x1="13.5" y1="8.5" x2="8.5" y2="13.5" />
+              </svg>
+            </div>
+
+            <p className="text-lg sm:text-xl font-bold tracking-[-0.025em] text-[var(--ink)] max-w-[34ch] break-words">
+              {searchQuery.trim()
+                ? searchScope === "all"
+                  ? `No symbols for "${searchQuery.trim()}"`
+                  : `No symbols for "${searchQuery.trim()}" in ${category}`
+                : `No ${selectedOption.toLowerCase()} symbols in ${category}`}
+            </p>
+            <p className="mt-1.5 text-sm text-[rgba(11,26,23,0.55)] max-w-[40ch]">
+              Try a simpler keyword or jump into one of these popular searches.
+            </p>
+
+            {searchQuery.trim() && (
+              <div className="flex flex-wrap justify-center gap-1.5 mt-5 max-w-md">
+                {SUGGESTED_SEARCHES.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => {
+                      setSearchScope("all");
+                      setSearchQuery(term);
+                      setCurrentPage(1);
+                    }}
+                    className="px-3 py-1 rounded-full text-xs font-medium bg-[var(--surface)] border border-[var(--line)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
                   >
-                    {category}
-                  </motion.span>
-                  {!loading && (
-                    <motion.span
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.1 }}
-                      className="text-zinc-600 bg-zinc-200 rounded-full px-2 py-0.5 text-xs"
-                    >
-                      {filteredNames.length} Symbols
-                    </motion.span>
-                  )}
-                  {selectedOption !== "All" && (
-                    <motion.span
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.1 }}
-                      key={selectedOption}
-                      className="text-teal-700 mt-1 bg-teal-200 rounded-full px-2 py-0.5 text-xs"
-                    >
-                      {selectedOption}
-                    </motion.span>
-                  )}
-                </h3>
-                <div className="h-10 mt-1.5" />
+                    {term}
+                  </button>
+                ))}
               </div>
             )}
 
+            <div className="flex flex-wrap justify-center items-center gap-2.5 mt-6">
+              {searchQuery.trim() && searchScope === "category" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchScope("all");
+                    setCurrentPage(1);
+                  }}
+                  className="px-4 py-2 rounded-full bg-[var(--accent)] text-white text-sm font-semibold hover:bg-[var(--accent-hover)] transition-colors"
+                >
+                  Search all symbols
+                </button>
+              )}
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCurrentPage(1);
+                    searchInputRef.current?.focus();
+                  }}
+                  className="px-4 py-2 rounded-full bg-[var(--ink)] text-white text-sm font-semibold hover:bg-[var(--accent)] transition-colors"
+                >
+                  Clear search
+                </button>
+              )}
+              {selectedOption !== "All" && (
+                <button
+                  type="button"
+                  onClick={() => handleFilterChange("All")}
+                  className="px-4 py-2 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-sm font-medium hover:border-[var(--ink)] transition-colors"
+                >
+                  Show all styles
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!error && (loading || filteredNames.length > 0) && (
+          <div
+            ref={gridRef}
+            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
+          >
             {loading
               ? Array.from({ length: SKELETON_COUNT }, (_, idx) => (
                   <div
-                    className="Container flex flex-col gap-1 lg:gap-2 w-36 xl:w-36 h-auto"
                     key={`skeleton-${idx}`}
+                    className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] aspect-[1/1.02] p-4 flex flex-col items-center justify-between animate-pulse"
                   >
-                    <div className="svgContainer animate-pulse duration-1000 bg-slate-100 relative overflow-hidden rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex items-center justify-center">
-                      <svg
-                        fill="none"
-                        strokeMiterlimit="10"
-                        strokeWidth="5px"
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 117.3 121.51"
-                        className="w-10 h-10"
-                      >
-                        <path
-                          stroke="#e2e5e8"
-                          d="m111.75,81.03c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,93c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                        />
-                        <path
-                          stroke="#ced2d6"
-                          d="m111.75,63.01c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,74.98c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                        />
-                        <path
-                          stroke="#d7dce0"
-                          d="m111.75,46.53c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,58.5c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                        />
-                        <path
-                          stroke="#c3cad1"
-                          d="m111.75,28.51c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,40.48c-5.7-3.29-5.73-8.68-.07-11.97L48.14,3.72c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                        />
-                      </svg>
+                    <div className="flex-1 flex items-center justify-center">
+                      <div className="w-8 h-8 rounded-lg bg-[var(--paper)]" />
                     </div>
-                    <div className="svgContainer animate-pulse duration-1000 bg-slate-100 relative overflow-hidden rounded-xl w-36 h-5 xl:w-36 xl:h-5 mt-1" />
+                    <div className="h-3 w-2/3 rounded bg-[var(--paper)]" />
                   </div>
                 ))
               : visibleIcons.map((icon) => {
-                  const isActiveCopy = copied.name === icon.iconName;
+                  const isCopied = copiedCard === icon.iconName;
                   return (
-                    <motion.div
+                    <article
                       key={icon.iconName}
-                      initial={{ opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="Container flex flex-col gap-1 lg:gap-2 w-36 xl:w-36 h-auto"
+                      className="symbol-card group relative rounded-2xl aspect-[1/1.02] flex flex-col overflow-hidden"
                     >
-                      <div className="svgContainer border relative overflow-hidden duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex items-center justify-center">
-                        <button
-                          type="button"
-                          onClick={() => copyIconJsx(icon)}
-                          className="CopyButton absolute w-full h-1/2 bottom-0 flex items-center justify-center p-1"
+                      <button
+                        type="button"
+                        onClick={() => openInspector(icon, "grid")}
+                        aria-label={`Inspect ${icon.sourceName}`}
+                        className="flex-1 w-full flex flex-col items-center justify-between p-4 pb-3 focus:outline-none text-center"
+                      >
+                        <div
+                          style={{ color: inspectorColor }}
+                          className="flex-1 w-full min-h-0 flex items-center justify-center px-2 transition-colors duration-200"
                         >
-                          <p className="text-sm font-bold text-zinc-600 bg-zinc-200/70 hover:bg-teal-400/50 hover:text-zinc-900 w-full h-full rounded-lg flex items-center justify-center">
-                            {isActiveCopy && copied.isCopied
-                              ? "Copied!"
-                              : isActiveCopy && copied.error
-                                ? "Failed"
-                                : "Copy JSX"}
-                          </p>
-                        </button>
-                        <div className="w-fit svgs text-zinc-900">
+                          <div className="symbol-glyph max-w-full max-h-full flex items-center justify-center">
+                            <GlyphSvg icon={icon} size={previewSize} />
+                          </div>
+                        </div>
+                        <span className="font-mono-code text-[11px] leading-snug text-[var(--muted)] w-full truncate">
+                          {icon.sourceName}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-copied={isCopied ? "true" : "false"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          copyText(
+                            toJsx(icon, 24, "currentColor"),
+                            "Copied JSX",
+                            icon.iconName
+                          );
+                        }}
+                        className={`quick-copy absolute inset-x-2.5 bottom-2.5 h-9 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-[0.97] ${
+                          isCopied
+                            ? "bg-[var(--mint)] text-[#062922] shadow-[0_6px_16px_-6px_rgba(48,232,192,0.7)]"
+                            : "bg-[var(--ink)] text-white hover:bg-[var(--accent)] shadow-[0_8px_20px_-10px_rgba(11,26,23,0.45)]"
+                        }`}
+                      >
+                        {isCopied ? (
                           <svg
-                            width="28"
-                            height="28"
-                            viewBox={icon.viewBox}
-                            fill="currentColor"
-                            xmlns="http://www.w3.org/2000/svg"
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
                             aria-hidden="true"
                           >
-                            {icon.svgPathData.map((path, pathIdx) => (
-                              <path
-                                key={pathIdx}
-                                d={path.d}
-                                fill={path.fill}
-                                fillOpacity={path.fillOpacity}
-                              />
-                            ))}
+                            <polyline points="20 6 9 17 4 12" />
                           </svg>
-                        </div>
-                      </div>
-                      <p className="text-[0.8rem] h-10 text-zinc-500 font-medium truncate text-center mt-1.5">
-                        {icon.sourceName}
-                      </p>
-                    </motion.div>
+                        ) : (
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                          </svg>
+                        )}
+                        {isCopied ? "Copied" : "Copy JSX"}
+                      </button>
+                    </article>
                   );
                 })}
 
             {loadingMore &&
-              Array.from({ length: 7 }, (_, idx) => (
+              Array.from({ length: 6 }, (_, idx) => (
                 <div
                   key={`more-skeleton-${idx}`}
-                  className="flex flex-col gap-1 lg:gap-2 w-36 h-auto"
+                  className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] aspect-[1/1.02] p-4 flex flex-col items-center justify-between animate-pulse"
                 >
-                  <div className="animate-pulse bg-slate-100 rounded-xl w-36 h-36" />
-                  <div className="animate-pulse bg-slate-100 rounded-xl w-36 h-5 mt-1" />
+                  <div className="flex-1 flex items-center justify-center">
+                    <div className="w-8 h-8 rounded-lg bg-[var(--paper)]" />
+                  </div>
+                  <div className="h-3 w-2/3 rounded bg-[var(--paper)]" />
                 </div>
               ))}
-
-            <div ref={lastItemRef} aria-hidden="true">
-              <div className="bg-transparent w-36 h-12" />
-            </div>
           </div>
         )}
-      </section>
 
-      <hr />
-      <footer className="mt-10 mb-20 mx-5 md:mx-40 flex justify-between items-center text-sm">
-        <div className="flex items-center gap-2 w-full">
-          <img
-            className="w-5 h-5 hover:rotate-90 duration-300"
-            src="/images/rounded-logo.svg"
-            alt="Sina Sparkn Logo"
-          />
+        <div ref={lastItemRef} aria-hidden="true" className="h-12 w-full" />
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-[var(--line)] bg-[var(--surface)]">
+        <div className="w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-sm text-[var(--muted)]">
           <a
-            href="https://www.sinasparkn.pro/"
+            href="https://github.com/sina-sparkn"
             target="_blank"
             rel="noopener noreferrer"
+            className="group inline-flex items-center gap-2.5 hover:text-[var(--ink)] transition-colors"
           >
-            Code by{" "}
-            <span className="hover:text-[#FF2A17] duration-200 font-semibold">
-              Sina Sparkn
-            </span>
+            <img
+              src="/images/rounded-logo.svg"
+              alt=""
+              className="w-5 h-5 transition-transform duration-300 group-hover:rotate-90"
+            />
+            <span>Built by Sina Zare</span>
           </a>
-        </div>
-        <div className="text-xs w-full text-center flex gap-1 flex-wrap justify-end">
-          <span className="ml-1">Symbols are under</span>{" "}
-          <a
-            className="underline underline-offset-2 hover:no-underline text-blue-500 flex items-end gap-0.5"
-            target="_blank"
-            rel="noopener noreferrer"
-            href="https://creativecommons.org/licenses/by/4.0/"
-          >
-            CC BY 4.0 License{" "}
-            <svg
-              className="w-3 h-3"
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs pr-16">
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] transition-colors"
             >
-              <path
-                d="M22.3086 17.9609L22.2969 6.17188C22.2969 5.50391 21.8633 5.03516 21.1602 5.03516H9.37109C8.71484 5.03516 8.26953 5.53906 8.26953 6.10156C8.26953 6.66406 8.77344 7.14453 9.32422 7.14453H13.4023L19.1211 6.95703L16.9414 8.86719L5.32812 20.5039C5.11719 20.7148 5 20.9844 5 21.2422C5 21.8047 5.50391 22.332 6.08984 22.332C6.35938 22.332 6.61719 22.2383 6.82812 22.0156L18.4648 10.3906L20.3984 8.19922L20.1875 13.6719V18.0078C20.1875 18.5586 20.668 19.0742 21.2422 19.0742C21.8047 19.0742 22.3086 18.5938 22.3086 17.9609Z"
-                fill="currentColor"
-              />
-            </svg>
-          </a>
+              CC BY 4.0 credit
+            </a>
+            <a
+              href="https://www.apple.com/legal/sla/docs/xcode.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] transition-colors"
+            >
+              Apple SF Symbols license
+            </a>
+          </div>
         </div>
       </footer>
 
-      <motion.button
+      {/* Inspector Drawer */}
+      <div
+        ref={drawerWrapRef}
+        className="fixed inset-0 z-50 invisible pointer-events-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label={
+          selectedIcon ? `Inspect ${selectedIcon.sourceName}` : "Symbol inspector"
+        }
+      >
+        <div
+          ref={drawerBackdropRef}
+          onClick={() => setSelectedIcon(null)}
+          className="absolute inset-0 bg-[rgba(11,26,23,0.28)] backdrop-blur-[2px]"
+        />
+
+        <aside
+          ref={drawerPanelRef}
+          className="will-change-transform absolute inset-y-0 right-0 w-full max-w-[460px] bg-[var(--surface)] border-l border-[var(--line)] shadow-[-24px_0_64px_-24px_rgba(11,26,23,0.22)] flex flex-col overflow-hidden"
+        >
+          {selectedIcon && (
+            <>
+              <div className="shrink-0 bg-[var(--surface)] px-6 py-5 border-b border-[var(--line)] flex items-center justify-between gap-3 z-10">
+                <button
+                  ref={inspectorTitleRef}
+                  type="button"
+                  onClick={() => copyText(selectedIcon.sourceName, "Copied name")}
+                  className="font-mono-code text-sm font-semibold text-[var(--ink)] hover:text-[var(--accent)] truncate transition-colors text-left"
+                  title="Copy symbol name"
+                >
+                  {selectedIcon.sourceName}
+                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {inspectorSource === "grid" && (
+                    <>
+                      {inspectorIdx !== -1 && inspectorList.length > 1 && (
+                        <span className="font-mono-code text-[11px] text-[var(--muted)] mr-1 tabular-nums">
+                          {inspectorIdx + 1}/{inspectorList.length}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={inspectorList.length < 2}
+                        onClick={() => stepInspector(-1)}
+                        aria-label="Previous symbol"
+                        title="Previous symbol (←)"
+                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] disabled:opacity-35 hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all"
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="15 18 9 12 15 6" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={inspectorList.length < 2}
+                        onClick={() => stepInspector(1)}
+                        aria-label="Next symbol"
+                        title="Next symbol (→)"
+                        className="w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] disabled:opacity-35 hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all"
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="9 18 15 12 9 6" />
+                        </svg>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIcon(null)}
+                    aria-label="Close inspector"
+                    title="Close (Esc)"
+                    className={`w-8 h-8 rounded-lg border border-[var(--line)] flex items-center justify-center text-[var(--ink)] hover:bg-[var(--paper)] hover:border-[var(--line-strong)] active:scale-95 transition-all ${
+                      inspectorSource === "grid" ? "ml-1" : ""
+                    }`}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-6 flex flex-col gap-6 flex-1 overflow-y-auto">
+                {/* Large preview stage */}
+                <div
+                  className={`relative h-56 rounded-2xl border border-[var(--line)] flex items-center justify-center overflow-hidden ${
+                    showGuides ? "drafting-canvas" : "bg-[var(--paper)]"
+                  }`}
+                >
+                  <div
+                    ref={inspectorGlyphRef}
+                    className="relative z-10 flex items-center justify-center"
+                  >
+                    <GlyphSvg
+                      icon={selectedIcon}
+                      size={inspectorSize}
+                      color={inspectorColor}
+                      className="transition-colors duration-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Controls */}
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      Size
+                    </span>
+                    <div className="flex items-center gap-3 flex-1 max-w-[260px]">
+                      <input
+                        type="range"
+                        min={24}
+                        max={140}
+                        step={2}
+                        value={inspectorSize}
+                        onChange={(e) => setInspectorSize(Number(e.target.value))}
+                        className="optical-slider flex-1"
+                      />
+                      <span className="font-mono-code text-xs text-[var(--ink)] w-10 text-right tabular-nums">
+                        {inspectorSize}px
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      Tint
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {INSPECTOR_SWATCHES.map((swatch) => {
+                        const active =
+                          inspectorColor.toUpperCase() ===
+                          swatch.value.toUpperCase();
+                        return (
+                          <button
+                            key={swatch.value}
+                            type="button"
+                            aria-label={`Tint ${swatch.label}`}
+                            aria-pressed={active}
+                            onClick={() => setInspectorColor(swatch.value)}
+                            className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                              active
+                                ? "scale-110 border-[var(--accent)] ring-2 ring-[rgba(10,127,104,0.28)]"
+                                : "border-white shadow-sm hover:scale-105"
+                            }`}
+                            style={{ backgroundColor: swatch.value }}
+                          />
+                        );
+                      })}
+                      <ColorPickerPopover
+                        color={inspectorColor}
+                        isCustomActive={
+                          !INSPECTOR_SWATCHES.some(
+                            (s) =>
+                              s.value.toUpperCase() ===
+                              inspectorColor.toUpperCase()
+                          )
+                        }
+                        onChange={(hex) => setInspectorColor(hex)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <span
+                      id="optical-guides-label"
+                      className="text-xs font-medium text-[var(--muted)]"
+                    >
+                      Optical guides
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showGuides}
+                      aria-labelledby="optical-guides-label"
+                      onClick={toggleGuides}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        showGuides
+                          ? "bg-[var(--accent)]"
+                          : "bg-[var(--line-strong)]"
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          showGuides ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copyText(inspectorJsx, "Copied JSX")}
+                    className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] transition-colors"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    Copy JSX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(
+                        toSvg(selectedIcon, inspectorSize, inspectorColor),
+                        "Copied SVG"
+                      )
+                    }
+                    className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-xs font-semibold hover:border-[var(--ink)] transition-colors"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    Copy SVG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadSvg(selectedIcon)}
+                    className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] text-xs font-semibold hover:border-[var(--ink)] transition-colors"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0"
+                    >
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Save SVG
+                  </button>
+                </div>
+
+                {/* Code preview */}
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-medium text-[var(--muted)]">
+                    React JSX
+                  </span>
+                  <pre className="code-scroll font-mono-code text-[11px] leading-relaxed p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[var(--ink)] overflow-x-auto max-h-56">
+                    <code>{inspectorJsx}</code>
+                  </pre>
+                </div>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+
+      {/* Scroll-progress back-to-top button */}
+      <button
+        ref={backToTopRef}
         type="button"
         aria-label="Back to top"
-        onClick={() => window.scrollTo(0, 0)}
-        style={{ scale }}
-        className="backToTop overflow-hidden fixed duration-300 w-11 h-11 lg:w-12 lg:h-12 flex flex-col items-center justify-center outline outline-1 outline-zinc-400 bg-teal-200 cursor-pointer rounded-full bottom-3 right-3"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        className="group fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-[var(--surface)] border border-[var(--line)] shadow-[0_10px_28px_-12px_rgba(11,26,23,0.28)] flex items-center justify-center text-[var(--ink)] hover:text-[var(--accent)] transition-colors"
       >
         <svg
-          viewBox="0 0 28 28"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="svg1 w-5 h-5 lg:w-6 lg:h-6 duration-300"
+          width="48"
+          height="48"
+          viewBox="0 0 48 48"
+          className="absolute inset-0 -rotate-90 pointer-events-none"
+          aria-hidden="true"
         >
-          <path
-            d="M13.8828 25.1367C14.4922 25.1367 14.9258 24.7148 14.9258 24.1055V8.67188L14.8086 5.17969L14.1406 5.41406L18.3477 10.0195L21.0195 12.6445C21.207 12.832 21.4766 12.9258 21.7578 12.9258C22.3438 12.9258 22.7656 12.4805 22.7656 11.9062C22.7656 11.625 22.6719 11.3789 22.4492 11.1445L14.668 3.35156C14.4453 3.11719 14.1758 3 13.8828 3C13.5898 3 13.3203 3.11719 13.0977 3.35156L5.32812 11.1445C5.10547 11.3789 5 11.625 5 11.9062C5 12.4805 5.42188 12.9258 6.00781 12.9258C6.28906 12.9258 6.57031 12.832 6.74609 12.6445L9.41797 10.0195L13.6133 5.41406L12.957 5.17969L12.8398 8.67188V24.1055C12.8398 24.7148 13.2734 25.1367 13.8828 25.1367Z"
-            fill="black"
+          <circle
+            cx="24"
+            cy="24"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="var(--line)"
+            strokeWidth="2"
+          />
+          <circle
+            ref={progressCircleRef}
+            cx="24"
+            cy="24"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="var(--mint)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
           />
         </svg>
         <svg
-          viewBox="0 0 28 28"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
           fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="svg2 w-5 h-5 lg:w-6 lg:h-6 absolute translate-y-9 duration-300"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="transition-transform duration-200 group-hover:-translate-y-0.5"
         >
-          <path
-            d="M13.8828 25.1367C14.4922 25.1367 14.9258 24.7148 14.9258 24.1055V8.67188L14.8086 5.17969L14.1406 5.41406L18.3477 10.0195L21.0195 12.6445C21.207 12.832 21.4766 12.9258 21.7578 12.9258C22.3438 12.9258 22.7656 12.4805 22.7656 11.9062C22.7656 11.625 22.6719 11.3789 22.4492 11.1445L14.668 3.35156C14.4453 3.11719 14.1758 3 13.8828 3C13.5898 3 13.3203 3.11719 13.0977 3.35156L5.32812 11.1445C5.10547 11.3789 5 11.625 5 11.9062C5 12.4805 5.42188 12.9258 6.00781 12.9258C6.28906 12.9258 6.57031 12.832 6.74609 12.6445L9.41797 10.0195L13.6133 5.41406L12.957 5.17969L12.8398 8.67188V24.1055C12.8398 24.7148 13.2734 25.1367 13.8828 25.1367Z"
-            fill="black"
-          />
+          <line x1="12" y1="19" x2="12" y2="5" />
+          <polyline points="6 11 12 5 18 11" />
         </svg>
-      </motion.button>
-    </main>
+      </button>
+
+      {/* Apple-style Dynamic Island confirmation pill */}
+      <div className="fixed inset-x-0 bottom-6 z-[60] flex justify-center pointer-events-none px-4">
+        <div
+          ref={toastRef}
+          role="status"
+          aria-live="polite"
+          className={`will-change-transform inline-flex items-center gap-2 pl-2 pr-3.5 py-2 rounded-full text-xs font-semibold tracking-[-0.01em] backdrop-blur-xl border shadow-[0_20px_50px_-16px_rgba(11,26,23,0.42),0_0_0_1px_rgba(255,255,255,0.06)_inset] invisible pointer-events-none ${
+            toast.isError
+              ? "bg-[rgba(159,18,57,0.92)] border-[rgba(255,255,255,0.16)] text-white"
+              : "bg-[rgba(11,26,23,0.92)] border-[rgba(255,255,255,0.12)] text-white"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+              toast.isError ? "bg-white text-[#9F1239]" : "bg-[var(--mint)] text-[#062922]"
+            }`}
+          >
+            {toast.isError ? (
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            ) : (
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path ref={toastIconRef} d="M5 13l4 4L19 7" />
+              </svg>
+            )}
+          </span>
+          <span className="whitespace-nowrap">{toast.message}</span>
+        </div>
+      </div>
+    </div>
   );
 }
 

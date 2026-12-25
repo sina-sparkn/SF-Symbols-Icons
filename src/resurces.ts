@@ -36,4 +36,21 @@ export const CategoryKeyMap: Record<string, string> = {
   indices: "indicies",
 };
 
-export const SKELETON_COUNT = 10;
+export const HERO_SPECIMENS = [
+  "sfCommand",
+  "sfSparkles",
+  "sfSunMaxFill",
+  "sfWaveform",
+  "sfGlobe",
+  "sfPaperplaneFill",
+];
+
+export const INSPECTOR_SWATCHES = [
+  { label: "Ink", value: "#0B1A17" },
+  { label: "Teal", value: "#0A7F68" },
+  { label: "Mint", value: "#30E8C0" },
+  { label: "Amber", value: "#D97706" },
+  { label: "Rose", value: "#E11D48" },
+];
+
+export const SKELETON_COUNT = 18;

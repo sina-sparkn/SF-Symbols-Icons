@@ -1,71 +1,116 @@
-.Container p {
-  transition: all 0.2s ease-in-out;
+/* Subtle optical drafting background used in the hero stage and inspector preview */
+.drafting-canvas {
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(to right, rgba(11, 26, 23, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 26, 23, 0.045) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
-.Container:hover p {
-  overflow: visible;
-  text-overflow: unset;
-  white-space: normal;
+/* Specimen stage 3D perspective wrapper */
+.specimen-perspective {
+  perspective: 900px;
 }
 
-::-webkit-scrollbar {
-  width: 0px;
-  height: 7px;
+.specimen-stage {
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 
-::-webkit-scrollbar-track {
-  background: #ffffff00;
-  border-radius: 50px;
+/* Glyph specimen card micro-interactions */
+.symbol-card {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  transition:
+    border-color 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-::-webkit-scrollbar-thumb {
-  background: #2fd4cf;
-  border-radius: 50px;
+.symbol-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 32px -20px rgba(11, 26, 23, 0.22);
+  transform: translateY(-3px);
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #28b6b2;
+.symbol-card:focus-visible {
+  border-color: var(--accent);
 }
 
-.Container .svgContainer .CopyButton {
-  scale: 0.9;
-  opacity: 0;
-  transition: all 0.25s ease-in-out;
+.symbol-card .symbol-glyph {
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-.Container .svgContainer:hover .CopyButton,
-.Container .svgContainer:focus-within .CopyButton {
-  scale: 1;
-  opacity: 1;
+.symbol-card:hover .symbol-glyph {
+  transform: scale(1.08);
 }
 
-.svgContainer .svgs {
-  transition: all 0.25s ease-in-out;
+.symbol-card .quick-copy {
+  transform: translateY(calc(100% + 14px));
+  pointer-events: none;
+  transition:
+    transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease;
+  will-change: transform;
 }
 
-.svgContainer:hover .svgs {
-  scale: 1.2;
+.symbol-card:hover .quick-copy,
+.symbol-card:focus-within .quick-copy,
+.quick-copy[data-copied="true"] {
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
-.bgImage {
-  animation: levitation 7s infinite ease-in-out;
+/* Horizontal category strip slim scrollbar */
+.category-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-@keyframes levitation {
-  0% {
-    transform: translateY(0px);
-    opacity: 1;
-  }
-  50% {
-    transform: translateY(20px);
-    opacity: 0.8;
-  }
-  100% {
-    transform: translateY(0px);
-    opacity: 1;
-  }
+.category-scroll::-webkit-scrollbar {
+  display: none;
 }
 
+/* Clean optical size range slider */
+.optical-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--line);
+  cursor: pointer;
+}
+
+.optical-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(11, 26, 23, 0.25);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.optical-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: var(--accent);
+}
+
+.optical-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(11, 26, 23, 0.25);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+/* Remove native search input chrome */
 input[type="search"]::-webkit-search-decoration,
 input[type="search"]::-webkit-search-cancel-button,
 input[type="search"]::-webkit-search-results-button,
@@ -73,10 +118,13 @@ input[type="search"]::-webkit-search-results-decoration {
   display: none;
 }
 
-.backToTop:hover .svg2 {
-  transform: translateY(0rem);
+/* Crisp custom scrollbars for drawer code preview */
+.code-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
 }
 
-.backToTop:hover .svg1 {
-  transform: translateY(-2.5rem);
+.code-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 9999px;
 }

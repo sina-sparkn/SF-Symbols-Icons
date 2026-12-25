@@ -13,16 +13,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@radix-ui/react-scroll-area": "^1.0.4",
-    "axios": "^1.4.0",
-    "class-variance-authority": "^0.7.0",
-    "clsx": "^2.0.0",
-    "framer-motion": "^10.16.1",
-    "lucide-react": "^0.268.0",
+    "@gsap/react": "^2.1.2",
+    "gsap": "^3.15.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "tailwind-merge": "^1.14.0",
-    "tailwindcss-animate": "^1.0.6"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@types/node": "^20.5.4",
