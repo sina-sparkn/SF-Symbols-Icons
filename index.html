@@ -4,21 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#F6F7F9" />
+    <link rel="canonical" href="https://sf-symbols.vercel.app/" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/favicon.ico" />
-    <meta content="SF-Symbols Beautifully crafted in the style of Apple's renowned aesthetics. " name="description">
-    <meta property="og:url" content="https://sf-symbols.vercel.app">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="SF Symbols 2.0 by Sina Zare">
-    <meta property="og:description" content="SF-Symbols Beautifully crafted in the style of Apple's renowned aesthetics. ">
-    <meta property="og:title" content="SF Symbols 2.0 by Sina Zare">
-    <meta property="og:image" content="/images/banner.png">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:site" content="@AlphaSparkn">
-    <meta name="twitter:title" content="SF Symbols 2.0 by Sina Zare">
-    <meta name="twitter:description" content="SF-Symbols Beautifully crafted in the style of Apple's renowned aesthetics. ">
-    <meta name="twitter:image" content="/images/banner.png">
-
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/SF-Symbols.png" />
+    <meta
+      name="description"
+      content="Browse, search, inspect, and export 7,500+ SF Symbols across 26 categories as React JSX, SVG, PNG, or ZIP archives."
+    />
+    <meta property="og:url" content="https://sf-symbols.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SF Symbols 2.0 by Sina Zare" />
+    <meta
+      property="og:description"
+      content="Browse, search, inspect, and export 7,500+ SF Symbols across 26 categories as React JSX, SVG, PNG, or ZIP archives."
+    />
+    <meta property="og:title" content="SF Symbols 2.0 by Sina Zare" />
+    <meta property="og:image" content="https://sf-symbols.vercel.app/images/banner.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@AlphaSparkn" />
+    <meta name="twitter:title" content="SF Symbols 2.0 by Sina Zare" />
+    <meta
+      name="twitter:description"
+      content="Browse, search, inspect, and export 7,500+ SF Symbols across 26 categories as React JSX, SVG, PNG, or ZIP archives."
+    />
+    <meta name="twitter:image" content="https://sf-symbols.vercel.app/images/banner.png" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem("sf-symbols-preferences");
+          var pref = raw ? JSON.parse(raw) : null;
+          var theme = pref && pref.state && pref.state.theme;
+          var resolved =
+            theme === "dark" || theme === "light"
+              ? theme
+              : window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.dataset.theme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", resolved === "dark" ? "#0B1513" : "#F6F7F9");
+        } catch (e) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SF Symbols 2.0",
+        "url": "https://sf-symbols.vercel.app/",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "description": "Browse, search, inspect, and export 7,500+ SF Symbols across 26 categories as React JSX, SVG, PNG, or ZIP archives.",
+        "author": {
+          "@type": "Person",
+          "name": "Sina Zare",
+          "url": "https://github.com/sina-sparkn"
+        }
+      }
+    </script>
     <title>SF Symbols 2.0 by Sina Zare</title>
   </head>
   <body>

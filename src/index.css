@@ -11,16 +11,56 @@
 }
 
 :root {
+  color-scheme: light;
   --paper: #f6f7f9;
   --surface: #ffffff;
+  --surface-elevated: rgba(255, 255, 255, 0.92);
+  --toolbar-bg: rgba(246, 247, 249, 0.86);
   --ink: #0b1a17;
-  --muted: #526662;
+  --ink-inverse: #ffffff;
+  --muted: #4b5f5b;
+  --muted-subtle: rgba(11, 26, 23, 0.62);
   --line: #dfe3ea;
-  --line-strong: #c8cfd9;
+  --line-strong: #c2cad6;
   --mint: #30e8c0;
   --accent: #0a7f68;
   --accent-hover: #076653;
   --accent-soft: #e3f9f3;
+  --accent-ring: rgba(10, 127, 104, 0.22);
+  --draft-line: rgba(11, 26, 23, 0.045);
+  --card-shadow-hover: 0 14px 32px -20px rgba(11, 26, 23, 0.22);
+  --plate-shadow: 0 24px 60px -32px rgba(11, 26, 23, 0.22);
+  --backdrop: rgba(11, 26, 23, 0.28);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.09);
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0b1513;
+  --surface: #11201d;
+  --surface-elevated: rgba(17, 32, 29, 0.94);
+  --toolbar-bg: rgba(11, 21, 19, 0.86);
+  --ink: #ebf4f2;
+  --ink-inverse: #061814;
+  --muted: #98b0aa;
+  --muted-subtle: rgba(235, 244, 242, 0.66);
+  --line: #213832;
+  --line-strong: #315048;
+  --mint: #30e8c0;
+  --accent: #22c5a2;
+  --accent-hover: #30e8c0;
+  --accent-soft: rgba(48, 232, 192, 0.14);
+  --accent-ring: rgba(48, 232, 192, 0.28);
+  --draft-line: rgba(235, 244, 242, 0.055);
+  --card-shadow-hover: 0 18px 36px -18px rgba(0, 0, 0, 0.58);
+  --plate-shadow: 0 24px 64px -28px rgba(0, 0, 0, 0.62);
+  --backdrop: rgba(3, 8, 7, 0.62);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
 }
 
 html {
@@ -50,8 +90,37 @@ pre,
   outline-offset: 2px;
 }
 
+/* Skip link for keyboard navigation */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.9rem;
+  border-radius: 9999px;
+  background: var(--ink);
+  color: var(--ink-inverse);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transform: translateY(-200%);
+  transition: transform 0.18s ease;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
