@@ -2,12 +2,16 @@ import type { ResolvedTheme } from "@/types/symbol";
 
 export function Header({
   theme,
+  isLibraryActive = false,
   onCycleTheme,
   onGoHome,
+  onOpenLibrary,
 }: {
   theme: ResolvedTheme;
+  isLibraryActive?: boolean;
   onCycleTheme: () => void;
   onGoHome: () => void;
+  onOpenLibrary: () => void;
 }) {
   return (
     <header className="w-full max-w-[1440px] mx-auto px-3.5 min-[375px]:px-5 md:px-10 lg:px-14 pt-6 pb-4 flex items-center justify-between gap-2 min-[375px]:gap-3">
@@ -31,6 +35,22 @@ export function Header({
       </a>
 
       <nav className="flex items-center gap-1.5 min-[375px]:gap-2 shrink-0" aria-label="Primary">
+        <a
+          href="/library"
+          onClick={(e) => {
+            e.preventDefault();
+            onOpenLibrary();
+          }}
+          aria-current={isLibraryActive ? "page" : undefined}
+          className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+            isLibraryActive
+              ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
+              : "bg-[var(--surface)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--line-strong)]"
+          }`}
+        >
+          Library
+        </a>
+
         <button
           type="button"
           onClick={onCycleTheme}

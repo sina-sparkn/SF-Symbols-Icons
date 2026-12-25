@@ -43,13 +43,11 @@ import { Hero } from "@/components/hero/Hero";
 import { InspectorDrawer } from "@/components/inspector/InspectorDrawer";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
-import {
-  BackToTop,
-  RING_CIRCUMFERENCE,
-} from "@/components/library/BackToTop";
+import { BackToTop } from "@/components/library/BackToTop";
 import { BulkBar } from "@/components/library/BulkBar";
 import { CategoryRail } from "@/components/library/CategoryRail";
 import { EmptyState } from "@/components/library/EmptyState";
+import { LibraryHeader } from "@/components/library/LibraryHeader";
 import { Toolbar } from "@/components/library/Toolbar";
 import { SymbolCard } from "@/components/symbol-card/SymbolCard";
 import { NotFound } from "@/components/ui/NotFound";
@@ -93,6 +91,11 @@ function App() {
     setRoute(parseRoute("/", ""));
   }, []);
 
+  const navigateLibrary = useCallback(() => {
+    window.history.pushState({}, "", "/library");
+    setRoute(parseRoute("/library", ""));
+  }, []);
+
   if (route.kind === "not-found") {
     return (
       <>
@@ -101,6 +104,7 @@ function App() {
           theme={resolvedTheme}
           onCycleTheme={cycleTheme}
           onGoHome={navigateHome}
+          onOpenLibrary={navigateLibrary}
         />
         <Toast />
       </>
@@ -135,8 +139,6 @@ function SymbolsApp({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const lastItemRef = useRef<HTMLDivElement | null>(null);
-  const backToTopRef = useRef<HTMLButtonElement | null>(null);
-  const progressCircleRef = useRef<SVGCircleElement | null>(null);
   const batchTriggersRef = useRef<ScrollTrigger[]>([]);
   const copyTimerRef = useRef<number | null>(null);
   const stepDirectionRef = useRef<-1 | 0 | 1>(0);
@@ -147,7 +149,6 @@ function SymbolsApp({
   const category = usePreferencesStore((s) => s.category);
   const selectedOption = usePreferencesStore((s) => s.selectedOption);
   const previewSize = usePreferencesStore((s) => s.previewSize);
-  const gridDensity = usePreferencesStore((s) => s.gridDensity);
   const inspectorSize = usePreferencesStore((s) => s.inspectorSize);
   const inspectorColor = usePreferencesStore((s) => s.inspectorColor);
   const inspectorSurface = usePreferencesStore((s) => s.inspectorSurface);
@@ -155,7 +156,6 @@ function SymbolsApp({
   const setCategory = usePreferencesStore((s) => s.setCategory);
   const setSelectedOption = usePreferencesStore((s) => s.setSelectedOption);
   const setPreviewSize = usePreferencesStore((s) => s.setPreviewSize);
-  const setGridDensity = usePreferencesStore((s) => s.setGridDensity);
   const setInspectorSize = usePreferencesStore((s) => s.setInspectorSize);
   const setInspectorColor = usePreferencesStore((s) => s.setInspectorColor);
   const setInspectorSurface = usePreferencesStore((s) => s.setInspectorSurface);
@@ -629,37 +629,6 @@ function SymbolsApp({
         }
       });
 
-      const btn = backToTopRef.current;
-      const ring = progressCircleRef.current;
-      if (btn && ring) {
-        gsap.set(btn, { autoAlpha: 0, scale: 0.88 });
-        gsap.set(ring, {
-          strokeDasharray: RING_CIRCUMFERENCE,
-          strokeDashoffset: RING_CIRCUMFERENCE,
-        });
-
-        let shown = false;
-        ScrollTrigger.create({
-          start: 0,
-          end: "max",
-          onUpdate: (self) => {
-            const offset = RING_CIRCUMFERENCE * (1 - self.progress);
-            gsap.set(ring, { strokeDashoffset: offset });
-            const shouldShow = self.scroll() > 360;
-            if (shouldShow !== shown) {
-              shown = shouldShow;
-              gsap.to(btn, {
-                autoAlpha: shouldShow ? 1 : 0,
-                scale: shouldShow ? 1 : 0.88,
-                duration: 0.25,
-                ease: "power2.out",
-                overwrite: "auto",
-              });
-            }
-          },
-        });
-      }
-
       return () => mm.revert();
     },
     { scope: rootRef }
@@ -808,9 +777,7 @@ function SymbolsApp({
   }, [bulkSelected, handleCopy]);
 
   const gridClass =
-    gridDensity === "compact"
-      ? "grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-2"
-      : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3";
+    "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3";
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const bulkSet = useMemo(() => new Set(bulkSelected), [bulkSelected]);
@@ -829,55 +796,86 @@ function SymbolsApp({
 
         <Header
           theme={resolvedTheme}
+          isLibraryActive={view !== "category"}
           onCycleTheme={onCycleTheme}
           onGoHome={() => {
             handleSelectCategory(category);
             onGoHome();
           }}
-        />
-
-        <Hero
-          allSymbolNames={allSymbolNames}
-          tintColor={displayTintColor}
-          isInspectorOpen={Boolean(selectedIcon)}
-          specimenCardRef={specimenCardRef}
-          specimenGlyphRef={specimenGlyphRef}
-          onBrowse={() => {
-            document
-              .getElementById("library")
-              ?.scrollIntoView({ behavior: "smooth" });
-          }}
-          onOpenInspector={(icon) => openInspector(icon, "hero")}
-        />
-
-        <CategoryRail
-          view={view}
-          category={category}
-          favoritesCount={favorites.length}
-          recentCount={recent.length}
-          collections={collections}
-          activeCollectionId={activeCollectionId}
-          onSelectCategory={handleSelectCategory}
-          onSelectView={handleSelectView}
-          onCreateCollection={(name) => {
-            const col = createCollection(name);
-            if (col) {
-              showToast(`Created "${col.name}"`);
-              handleSelectView("collection", col.id);
-            }
-          }}
-          onDeleteCollection={(id) => {
-            deleteCollection(id);
-            if (activeCollectionId === id) {
+          onOpenLibrary={() => {
+            if (view === "category") {
+              handleSelectView("favorites");
+              window.scrollTo({ top: 0, behavior: "auto" });
+            } else {
               handleSelectView("category");
             }
-            showToast("Deleted collection");
-          }}
-          onClearRecent={() => {
-            clearRecent();
-            showToast("Cleared recent history");
           }}
         />
+
+        {view === "category" ? (
+          <>
+            <Hero
+              allSymbolNames={allSymbolNames}
+              tintColor={displayTintColor}
+              isInspectorOpen={Boolean(selectedIcon)}
+              specimenCardRef={specimenCardRef}
+              specimenGlyphRef={specimenGlyphRef}
+              onBrowse={() => {
+                document
+                  .getElementById("library")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              onOpenInspector={(icon) => openInspector(icon, "hero")}
+            />
+
+            <CategoryRail
+              category={category}
+              onSelectCategory={handleSelectCategory}
+            />
+          </>
+        ) : (
+          <LibraryHeader
+            view={view}
+            favoritesCount={favorites.length}
+            recentCount={recent.length}
+            collections={collections}
+            activeCollectionId={activeCollectionId}
+            onBackToAll={() => handleSelectView("category")}
+            onSelectView={(nextView, colId) => {
+              // Inside /library, switching tabs stays on /library (clicking same tab does not jump away unexpectedly)
+              if (nextView === "category") {
+                handleSelectView("category");
+              } else {
+                setView(nextView);
+                setActiveCollectionId(colId ?? null);
+                setCurrentPage(1);
+                setSearchQuery("");
+              }
+            }}
+            onCreateCollection={(name) => {
+              const col = createCollection(name);
+              if (col) {
+                showToast(`Created "${col.name}"`);
+                setView("collection");
+                setActiveCollectionId(col.id);
+                setCurrentPage(1);
+                setSearchQuery("");
+              }
+            }}
+            onDeleteCollection={(id) => {
+              deleteCollection(id);
+              if (activeCollectionId === id) {
+                setView("favorites");
+                setActiveCollectionId(null);
+              }
+              showToast("Deleted collection");
+            }}
+            onClearRecent={() => {
+              clearRecent();
+              showToast("Cleared recent history");
+            }}
+          />
+        )}
 
         <Toolbar
           searchInputRef={searchInputRef}
@@ -886,7 +884,6 @@ function SymbolsApp({
           category={category}
           selectedOption={selectedOption}
           previewSize={previewSize}
-          gridDensity={gridDensity}
           bulkMode={bulkMode}
           loading={loading}
           resultCount={filteredNames.length}
@@ -907,11 +904,6 @@ function SymbolsApp({
           }}
           onFilterChange={handleFilterChange}
           onPreviewSizeChange={setPreviewSize}
-          onToggleDensity={() =>
-            setGridDensity(
-              gridDensity === "compact" ? "comfortable" : "compact"
-            )
-          }
           onToggleBulkMode={() => setBulkMode(!bulkMode)}
           onRemoveRecentSearch={removeSearch}
           onClearRecentSearches={clearSearches}
@@ -999,7 +991,7 @@ function SymbolsApp({
                     <SymbolCard
                       key={icon.iconName}
                       icon={icon}
-                      previewSize={gridDensity === "compact" ? Math.min(previewSize, 30) : previewSize}
+                      previewSize={previewSize}
                       tintColor={displayTintColor}
                       searchQuery={searchQuery}
                       isCopied={copiedCard === icon.iconName}
@@ -1041,12 +1033,7 @@ function SymbolsApp({
 
         <Footer />
 
-        {!bulkMode && (
-          <BackToTop
-            buttonRef={backToTopRef}
-            circleRef={progressCircleRef}
-          />
-        )}
+        <BackToTop hidden={bulkMode} />
       </div>
 
       {bulkMode && (

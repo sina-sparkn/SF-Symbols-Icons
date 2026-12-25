@@ -14,7 +14,10 @@ function spaAppRouteFallback() {
     if (
       req.method === "GET" &&
       acceptsHtml &&
-      (url.startsWith("/symbol/") || url.startsWith("/category/"))
+      (url === "/library" ||
+        url.startsWith("/library?") ||
+        url.startsWith("/symbol/") ||
+        url.startsWith("/category/"))
     ) {
       req.url = "/index.html";
     }

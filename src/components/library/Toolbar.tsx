@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import type { Filters, GridDensity, SearchScope } from "@/types/symbol";
+import type { Filters, SearchScope } from "@/types/symbol";
 
 type ToolbarProps = {
   searchInputRef: React.RefObject<HTMLInputElement>;
@@ -9,7 +9,6 @@ type ToolbarProps = {
   category: string;
   selectedOption: Filters;
   previewSize: number;
-  gridDensity: GridDensity;
   bulkMode: boolean;
   loading: boolean;
   resultCount: number;
@@ -20,7 +19,6 @@ type ToolbarProps = {
   onToggleScope: () => void;
   onFilterChange: (option: Filters) => void;
   onPreviewSizeChange: (size: number) => void;
-  onToggleDensity: () => void;
   onToggleBulkMode: () => void;
   onRemoveRecentSearch: (q: string) => void;
   onClearRecentSearches: () => void;
@@ -33,7 +31,6 @@ export function Toolbar({
   category,
   selectedOption,
   previewSize,
-  gridDensity,
   bulkMode,
   loading,
   resultCount,
@@ -44,7 +41,6 @@ export function Toolbar({
   onToggleScope,
   onFilterChange,
   onPreviewSizeChange,
-  onToggleDensity,
   onToggleBulkMode,
   onRemoveRecentSearch,
   onClearRecentSearches,
@@ -125,7 +121,7 @@ export function Toolbar({
               autoComplete="off"
               placeholder={
                 searchScope === "all"
-                  ? "Search all 7,500+ symbols (try email, trash, arrow right)"
+                  ? "Search symbols"
                   : `Search ${category}`
               }
               aria-label="Search symbols"
@@ -263,61 +259,6 @@ export function Toolbar({
                 {previewSize}
               </span>
             </label>
-
-            {/* Grid density toggle */}
-            <button
-              type="button"
-              onClick={onToggleDensity}
-              aria-pressed={gridDensity === "compact"}
-              aria-label={
-                gridDensity === "compact"
-                  ? "Switch to comfortable grid"
-                  : "Switch to compact grid"
-              }
-              title={
-                gridDensity === "compact"
-                  ? "Comfortable grid"
-                  : "Compact grid"
-              }
-              className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-colors ${
-                gridDensity === "compact"
-                  ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
-                  : "bg-[var(--surface)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--line-strong)]"
-              }`}
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                {gridDensity === "compact" ? (
-                  <>
-                    <rect x="3" y="3" width="7" height="7" rx="1" />
-                    <rect x="14" y="3" width="7" height="7" rx="1" />
-                    <rect x="3" y="14" width="7" height="7" rx="1" />
-                    <rect x="14" y="14" width="7" height="7" rx="1" />
-                  </>
-                ) : (
-                  <>
-                    <rect x="3" y="3" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="9.75" y="3" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="16.5" y="3" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="3" y="9.75" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="9.75" y="9.75" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="16.5" y="9.75" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="3" y="16.5" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="9.75" y="16.5" width="4.5" height="4.5" rx="0.8" />
-                    <rect x="16.5" y="16.5" width="4.5" height="4.5" rx="0.8" />
-                  </>
-                )}
-              </svg>
-            </button>
 
             {/* Bulk select toggle */}
             <button

@@ -48,6 +48,15 @@ describe("routes", () => {
       })
     ).toBe("/symbol/heart.fill");
 
-    expect(buildRouteUrl({ view: "favorites" })).toBe("/?view=favorites");
+    expect(buildRouteUrl({ view: "favorites" })).toBe("/library");
+    expect(buildRouteUrl({ view: "recent" })).toBe("/library?view=recent");
+    expect(parseRoute("/library")).toEqual({
+      kind: "home",
+      query: "",
+      filter: "All",
+      scope: "all",
+      view: "favorites",
+      collectionId: undefined,
+    });
   });
 });

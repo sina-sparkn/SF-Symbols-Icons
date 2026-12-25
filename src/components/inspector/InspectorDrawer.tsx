@@ -83,81 +83,103 @@ export function InspectorDrawer({
 
   const isOpen = Boolean(selectedIcon);
   const canSwipe = inspectorSource === "grid" && inspectorCount >= 2;
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
   useFocusTrap(panelRef, backgroundRef, isOpen);
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!canSwipe || e.touches.length !== 1) return;
-    const target = e.target as HTMLElement | null;
-    if (
-      target?.closest(
-        'input, select, textarea, pre, a, [role="slider"], [role="application"], [role="dialog"]'
-      )
-    ) {
+  // Native touch swipe navigation (passive: false on touchmove prevents mobile browser hijacking/cancellation)
+  useEffect(() => {
+    const el = scrollBodyRef.current;
+    if (!el || !isOpen || !canSwipe) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'input, select, textarea, pre, a, [role="slider"], [role="application"], [aria-label="Custom color picker"]'
+        )
+      ) {
+        swipeStartRef.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      swipeStartRef.current = { x: t.clientX, y: t.clientY, locked: null };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const start = swipeStartRef.current;
+      if (!start || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+
+      if (!start.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        start.locked = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+      }
+
+      if (start.locked === "x") {
+        e.preventDefault();
+        if (glyphRef.current) {
+          const reduceMotion = window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+          ).matches;
+          if (!reduceMotion) {
+            const clamped = Math.max(-72, Math.min(72, dx * 0.45));
+            gsap.set(glyphRef.current, { x: clamped });
+          }
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const start = swipeStartRef.current;
       swipeStartRef.current = null;
-      return;
-    }
-    const t = e.touches[0];
-    swipeStartRef.current = { x: t.clientX, y: t.clientY, locked: null };
-  };
+      if (!start) return;
 
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const start = swipeStartRef.current;
-    if (!start || !canSwipe || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
+      const t = e.changedTouches[0];
+      const dx = t ? t.clientX - start.x : 0;
+      const dy = t ? t.clientY - start.y : 0;
+      const isHorizontalSwipe =
+        Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) * 1.25;
 
-    if (!start.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
-      start.locked = Math.abs(dx) > Math.abs(dy) * 1.25 ? "x" : "y";
-    }
-
-    if (start.locked === "x" && glyphRef.current) {
-      const reduceMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches;
-      if (!reduceMotion) {
-        const clamped = Math.max(-72, Math.min(72, dx * 0.4));
-        gsap.set(glyphRef.current, { x: clamped });
+      if (isHorizontalSwipe) {
+        onStepRef.current(dx < 0 ? 1 : -1);
+      } else if (glyphRef.current) {
+        const reduceMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+        if (reduceMotion) {
+          gsap.set(glyphRef.current, { x: 0 });
+        } else {
+          gsap.to(glyphRef.current, {
+            x: 0,
+            duration: 0.24,
+            ease: "power3.out",
+            overwrite: "auto",
+          });
+        }
       }
-    }
-  };
+    };
 
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    const start = swipeStartRef.current;
-    swipeStartRef.current = null;
-    if (!start || !canSwipe) return;
-
-    const t = e.changedTouches[0];
-    const dx = t ? t.clientX - start.x : 0;
-    const dy = t ? t.clientY - start.y : 0;
-    const isHorizontalSwipe =
-      Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4;
-
-    if (isHorizontalSwipe) {
-      onStep(dx < 0 ? 1 : -1);
-    } else if (glyphRef.current) {
-      const reduceMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches;
-      if (reduceMotion) {
-        gsap.set(glyphRef.current, { x: 0 });
-      } else {
-        gsap.to(glyphRef.current, {
-          x: 0,
-          duration: 0.24,
-          ease: "power3.out",
-          overwrite: "auto",
-        });
+    const onTouchCancel = () => {
+      swipeStartRef.current = null;
+      if (glyphRef.current) {
+        gsap.to(glyphRef.current, { x: 0, duration: 0.2, ease: "power2.out" });
       }
-    }
-  };
+    };
 
-  const handleTouchCancel = () => {
-    swipeStartRef.current = null;
-    if (glyphRef.current) {
-      gsap.to(glyphRef.current, { x: 0, duration: 0.2, ease: "power2.out" });
-    }
-  };
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [isOpen, canSwipe]);
 
   // Animate drawer open/close ONLY when open state flips (StrictMode & rapid-toggle safe)
   useEffect(() => {
@@ -511,11 +533,7 @@ export function InspectorDrawer({
 
             <div
               ref={scrollBodyRef}
-              onTouchStart={handleTouchStart}
-              onTouchMove={handleTouchMove}
-              onTouchEnd={handleTouchEnd}
-              onTouchCancel={handleTouchCancel}
-              className="p-6 sm:p-7 flex flex-col gap-7 flex-1 overflow-y-auto"
+              className="p-6 sm:p-7 flex flex-col gap-7 flex-1 overflow-y-auto touch-pan-y"
             >
               {/* Preview stage */}
               <div

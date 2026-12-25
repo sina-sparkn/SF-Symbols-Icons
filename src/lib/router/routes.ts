@@ -46,6 +46,14 @@ export function parseRoute(pathname: string, search = ""): AppRoute {
     return { kind: "home", ...common };
   }
 
+  if (clean === "/library") {
+    return {
+      kind: "home",
+      ...common,
+      view: common.view === "category" ? "favorites" : common.view,
+    };
+  }
+
   const categoryMatch = clean.match(/^\/category\/([^/]+)$/);
   if (categoryMatch) {
     let decoded: string;
@@ -99,7 +107,9 @@ export function buildRouteUrl(state: {
   let pathname = "/";
   if (state.symbolSourceName) {
     pathname = `/symbol/${encodeURIComponent(state.symbolSourceName)}`;
-  } else if (state.view === "category" && state.category) {
+  } else if (state.view && state.view !== "category") {
+    pathname = "/library";
+  } else if (state.category) {
     pathname = `/category/${encodeURIComponent(slugifyCategory(state.category))}`;
   }
 
@@ -109,7 +119,9 @@ export function buildRouteUrl(state: {
   if (state.filter && state.filter !== "All") params.set("filter", state.filter);
   if (state.scope === "category") params.set("scope", "category");
   if (state.view && state.view !== "category") {
-    params.set("view", state.view);
+    if (state.view !== "favorites") {
+      params.set("view", state.view);
+    }
     if (state.view === "collection" && state.collectionId) {
       params.set("collection", state.collectionId);
     }

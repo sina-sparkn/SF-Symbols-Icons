@@ -12,11 +12,13 @@ export function NotFound({
   theme,
   onCycleTheme,
   onGoHome,
+  onOpenLibrary,
 }: {
   pathname: string;
   theme: ResolvedTheme;
   onCycleTheme: () => void;
   onGoHome: () => void;
+  onOpenLibrary: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -57,6 +59,7 @@ export function NotFound({
         theme={theme}
         onCycleTheme={onCycleTheme}
         onGoHome={onGoHome}
+        onOpenLibrary={onOpenLibrary}
       />
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-5 md:px-10 lg:px-14 py-12 flex flex-col items-center justify-center text-center">
