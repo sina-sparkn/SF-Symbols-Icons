@@ -18,11 +18,16 @@ describe("routes", () => {
       expect(cat.category).toBe("camera & photos");
     }
 
-    const whatsNew = parseRoute("/category/whats-new");
-    expect(whatsNew.kind).toBe("home");
-    if (whatsNew.kind === "home") {
-      expect(whatsNew.category).toBe("what's new");
+    const privacy = parseRoute("/category/privacy-and-security");
+    expect(privacy.kind).toBe("home");
+    if (privacy.kind === "home") {
+      expect(privacy.category).toBe("privacy & security");
     }
+
+    // Removed upstream meta-categories should not route as active categories
+    expect(parseRoute("/category/whats-new").kind).toBe("not-found");
+    expect(parseRoute("/category/draw").kind).toBe("not-found");
+    expect(parseRoute("/category/variable").kind).toBe("not-found");
 
     const brands = parseRoute("/category/brands");
     expect(brands.kind).toBe("home");

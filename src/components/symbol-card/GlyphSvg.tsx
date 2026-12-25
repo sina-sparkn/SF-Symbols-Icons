@@ -29,7 +29,9 @@ export function GlyphSvg({
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       className={
-        className ? `max-w-full max-h-full ${className}` : "max-w-full max-h-full"
+        className
+          ? `max-w-full max-h-full overflow-visible ${className}`
+          : "max-w-full max-h-full overflow-visible"
       }
     >
       {icon.svgPathData.map((path, idx) => (

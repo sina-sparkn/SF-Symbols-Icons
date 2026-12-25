@@ -8,7 +8,6 @@ export const Categories = [
   "communication",
   "connectivity",
   "devices",
-  "draw",
   "editing",
   "fitness",
   "gaming",
@@ -27,9 +26,7 @@ export const Categories = [
   "text formatting",
   "time",
   "transportation",
-  "variable",
   "weather",
-  "what's new",
 ].sort();
 
 // Upstream @bradleyhodges/sfsymbols categoryMappings keys (note upstream typo "indicies")
@@ -38,7 +35,6 @@ export const CategoryKeyMap: Record<string, string> = {
   "objects & tools": "objects__tools",
   "privacy & security": "privacy__security",
   "text formatting": "text_formatting",
-  "what's new": "whats_new",
   indices: "indicies",
 };
 

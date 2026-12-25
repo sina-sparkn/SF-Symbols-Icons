@@ -71,7 +71,7 @@ export function CategoryRail({
         />
         <div
           ref={scrollRef}
-          className="category-scroll flex items-center gap-1.5 overflow-x-auto pb-2"
+          className="category-scroll flex items-center gap-1.5 overflow-x-auto pt-1 pb-2 px-1"
         >
           {Categories.map((item) => {
             const isActive = category === item;

@@ -167,6 +167,13 @@ const SF_UI_ICONS = {
 
 export type SfIconName = keyof typeof SF_UI_ICONS;
 
+function padViewBox(viewBox: string, pad = 1): string {
+  const parts = viewBox.trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return viewBox;
+  const [x, y, w, h] = parts;
+  return `${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}`;
+}
+
 export function SfIcon({
   name,
   size = 14,
@@ -181,11 +188,15 @@ export function SfIcon({
     <svg
       width={size}
       height={size}
-      viewBox={icon.viewBox}
+      viewBox={padViewBox(icon.viewBox)}
       fill="currentColor"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={className ? `shrink-0 ${className}` : "shrink-0"}
+      className={
+        className
+          ? `shrink-0 overflow-visible ${className}`
+          : "shrink-0 overflow-visible"
+      }
     >
       {icon.paths.map((p, idx) => (
         <path key={idx} d={p.d} fillOpacity={"fillOpacity" in p ? p.fillOpacity : undefined} />

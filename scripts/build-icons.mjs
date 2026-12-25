@@ -21,8 +21,89 @@ if (!fs.existsSync(srcIconsPath) || !fs.existsSync(srcCatsPath)) {
   process.exit(1);
 }
 
-const icons = JSON.parse(fs.readFileSync(srcIconsPath, "utf8"));
-const { categoryMappings } = JSON.parse(fs.readFileSync(srcCatsPath, "utf8"));
+const rawIcons = JSON.parse(fs.readFileSync(srcIconsPath, "utf8"));
+const { categoryMappings: rawMappings } = JSON.parse(
+  fs.readFileSync(srcCatsPath, "utf8")
+);
+
+// Upstream meta-categories are release logs or animation capability tags, not topic categories.
+const META_CATEGORIES = new Set(["whats_new", "draw", "variable"]);
+
+/** Assign an orphan icon (only present in dropped meta-categories) to its semantic category. */
+function classifyOrphan(name) {
+  if (/^sf(AirplayAudio|MusicNoteList|ListAndFilm)/.test(name)) return "media";
+  if (/^sf(Slowmo|Timelapse)/.test(name)) return "camera__photos";
+  if (/^sfBadgePlusRadiowaves/.test(name)) return "connectivity";
+  if (/^sf(Envelope|Mail)/.test(name)) return "communication";
+  if (/^sfChart/.test(name)) return "commerce";
+  if (/^sfOpticid/.test(name)) return "privacy__security";
+  if (/^sfHelm/.test(name)) return "transportation";
+  if (/^sf(Sun|Rays|AqiMedium|HeatWaves|Thermometer|Umbrella)/.test(name)) {
+    return "weather";
+  }
+  if (/^sf(WaveformPathEcg|HeartGauge)/.test(name)) return "health";
+  if (/^sf(Power|Togglepower|Alternatingcurrent|Directcurrent)/.test(name)) {
+    return "devices";
+  }
+  if (/^sf(PlusMinus|MinusPlus)/.test(name)) return "math";
+  if (
+    /^sf(Text|List|Ellipsis|SquareTextSquare|Line[23]Horizontal)/.test(name)
+  ) {
+    return "text_formatting";
+  }
+  if (
+    /^sf(Arrow|Arrowtriangle|DockArrow|MenubarArrow|RectanglePortraitAndArrow|SquareAndArrow)/.test(
+      name
+    )
+  ) {
+    return "arrows";
+  }
+  if (
+    /^sf(Grid|DotCrosshair|DotSquare|InsetFilled|PlusCircleDashed|PlusSquareDashed|SlashCircle|SmallcircleCircle|SquareStack3d|XmarkOctagon)/.test(
+      name
+    )
+  ) {
+    return "shapes";
+  }
+  return "objects__tools";
+}
+
+// Build clean topic-only categoryMappings (no meta-categories, no duplicates)
+const categoryMappings = {};
+const iconToCats = new Map();
+
+for (const [catKey, names] of Object.entries(rawMappings)) {
+  if (META_CATEGORIES.has(catKey)) continue;
+  const unique = Array.from(new Set(names)).filter((n) => Boolean(rawIcons[n]));
+  categoryMappings[catKey] = unique;
+  for (const n of unique) {
+    if (!iconToCats.has(n)) iconToCats.set(n, []);
+    iconToCats.get(n).push(catKey);
+  }
+}
+
+// Re-home any icon that existed ONLY inside dropped meta-categories
+let rehomedCount = 0;
+for (const catKey of META_CATEGORIES) {
+  const names = rawMappings[catKey];
+  if (!Array.isArray(names)) continue;
+  for (const name of names) {
+    if (!rawIcons[name] || iconToCats.has(name)) continue;
+    const target = classifyOrphan(name);
+    if (!categoryMappings[target]) categoryMappings[target] = [];
+    categoryMappings[target].push(name);
+    iconToCats.set(name, [target]);
+    rehomedCount += 1;
+  }
+}
+
+// Keep categories sorted inside each mapping & icon metadata clean
+const cleanIcon = (name) => {
+  const icon = rawIcons[name];
+  const cats = iconToCats.get(name);
+  if (!cats || cats.length === 0) return icon;
+  return { ...icon, categories: cats };
+};
 
 fs.mkdirSync(BY_CAT_DIR, { recursive: true });
 
@@ -41,9 +122,8 @@ for (const [catKey, names] of Object.entries(categoryMappings)) {
   const safeKey = catKey.replace(/[^a-zA-Z0-9_-]/g, "_");
   const shard = {};
   for (const name of names) {
-    const icon = icons[name];
-    if (!icon) continue;
-    shard[name] = icon;
+    if (!rawIcons[name]) continue;
+    shard[name] = cleanIcon(name);
     if (!symbolMap[name]) {
       symbolMap[name] = safeKey;
     }
@@ -54,10 +134,10 @@ for (const [catKey, names] of Object.entries(categoryMappings)) {
   shardCount += 1;
 }
 
-// 3. Catch any icons not listed under a category into an "other" shard
+// 3. Catch any non-alias icons not listed under any category into an "other" shard
 const otherShard = {};
-for (const [name, icon] of Object.entries(icons)) {
-  if (!symbolMap[name]) {
+for (const [name, icon] of Object.entries(rawIcons)) {
+  if (!symbolMap[name] && !icon.aliasOf) {
     otherShard[name] = icon;
     symbolMap[name] = "other";
   }
@@ -93,5 +173,5 @@ fs.writeFileSync(
 );
 
 console.log(
-  `Built ${shardCount} static JSON shards (${Object.keys(symbolMap).length} icons) in public/icons/`
+  `Built ${shardCount} static JSON shards (${Object.keys(symbolMap).length} icons, re-homed ${rehomedCount} from removed meta-categories) in public/icons/`
 );

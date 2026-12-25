@@ -15,8 +15,8 @@ import type {
 const FILLED_RE = /Fill(?:ed)?(?=[A-Z0-9]|$)/;
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_RETRIES = 2;
-const PERSIST_CACHE_KEY = `sf-symbols-icon-cache:v2:${CDN_PACKAGE_VERSION}`;
-const PERSIST_CATEGORIES_KEY = `sf-symbols-categories:v2:${CDN_PACKAGE_VERSION}`;
+const PERSIST_CACHE_KEY = `sf-symbols-icon-cache:v3:${CDN_PACKAGE_VERSION}`;
+const PERSIST_CATEGORIES_KEY = `sf-symbols-categories:v3:${CDN_PACKAGE_VERSION}`;
 const MAX_PERSISTED_ICONS = 280;
 
 export const iconCache = new Map<string, SymbolIcon>();

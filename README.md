@@ -6,7 +6,7 @@
 
 ## Features
 
-- Browse 7,500+ symbols across 31 categories with infinite scroll and History API routes (`/`, `/category/:slug`, `/library`, `/symbol/:name`)
+- Browse 7,500+ symbols across 28 categories with infinite scroll and History API routes (`/`, `/category/:slug`, `/library`, `/symbol/:name`)
 - Weighted search engine with precomputed index, synonym expansion, typo tolerance (prioritizing primary-segment typos such as `hart` → `heart`), match highlighting, recent searches, and scope toggle
 - Accessible modal inspector (focus trap, light/dark preview surfaces, optical drafting guides, verified upstream metadata, variants & related symbols, mobile touch swipe navigation)
 - Dedicated `/library` page for **Favorites**, **Recent** history, and custom **Collections**

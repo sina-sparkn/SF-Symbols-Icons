@@ -82,13 +82,13 @@ export const SymbolCard = memo(function SymbolCard({
         }
         aria-pressed={isFavorite}
         data-active={isFavorite ? "true" : "false"}
-        className={`card-action-btn absolute top-2 right-2 z-10 w-6 h-6 rounded-md border flex items-center justify-center ${
+        className={`card-action-btn absolute top-2 right-2 z-10 w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
           isFavorite
-            ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
-            : "bg-[var(--surface-elevated)] border-[var(--line)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            ? "text-[var(--accent)]"
+            : "text-[var(--muted)] hover:text-[var(--accent)]"
         }`}
       >
-        <SfIcon name={isFavorite ? "heartFill" : "heart"} size={12} />
+        <SfIcon name={isFavorite ? "heartFill" : "heart"} size={14} />
       </button>
 
       <button
