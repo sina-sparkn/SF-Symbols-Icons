@@ -218,13 +218,13 @@ export function Hero({
       <div className="md:col-span-7 flex flex-col items-start">
         <div className="overflow-hidden pb-3 pr-3">
           <h1 className="hero-line text-[clamp(2.5rem,6.2vw,5.6rem)] font-bold tracking-[-0.04em] leading-[1.08] text-[var(--ink)]">
-            SF Symbols 2.0
+            Symbol Lab
           </h1>
         </div>
         <div className="overflow-hidden pb-2">
           <p className="hero-line text-sm sm:text-base font-medium tracking-[-0.01em] leading-relaxed text-[var(--muted-subtle)] mt-1 max-w-[52ch]">
             7,500+ icons across {Categories.length} categories, ready as React
-            JSX or SVG.
+            components or SVG. Unaffiliated with Apple Inc.
           </p>
         </div>
         <div className="hero-fade flex flex-wrap items-center gap-3 mt-6 md:mt-7">

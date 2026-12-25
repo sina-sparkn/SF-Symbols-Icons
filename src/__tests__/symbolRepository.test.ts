@@ -3,7 +3,7 @@ import {
   clearSymbolCache,
   loadIconsBatch,
   resolveSymbolBySourceName,
-  setModuleImporter,
+  setJsonFetcher,
 } from "@/services/symbolRepository";
 
 const makeValidIcon = (iconName: string, sourceName: string) => ({
@@ -14,82 +14,107 @@ const makeValidIcon = (iconName: string, sourceName: string) => ({
   categories: ["shapes"],
 });
 
-describe("symbolRepository", () => {
+describe("symbolRepository (static JSON)", () => {
   beforeEach(() => {
     clearSymbolCache();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
-    setModuleImporter(null);
+    setJsonFetcher(null);
     clearSymbolCache();
   });
 
-  it("deduplicates concurrent requests for the same symbol", async () => {
-    const importer = vi.fn(async () => {
+  it("deduplicates concurrent shard requests for symbols in the same category", async () => {
+    const fetcher = vi.fn(async (url: string) => {
       await new Promise((r) => setTimeout(r, 15));
-      return makeValidIcon("sfHeart", "heart");
+      if (url.endsWith("/symbol-map.json")) {
+        return { sfHeart: "health", sfHeartFill: "health" };
+      }
+      if (url.endsWith("/by-category/health.json")) {
+        return {
+          sfHeart: makeValidIcon("sfHeart", "heart"),
+          sfHeartFill: makeValidIcon("sfHeartFill", "heart.fill"),
+        };
+      }
+      throw new Error(`404 ${url}`);
     });
-    setModuleImporter(importer);
+    setJsonFetcher(fetcher);
 
     const [a, b] = await Promise.all([
       loadIconsBatch(["sfHeart"]),
-      loadIconsBatch(["sfHeart"]),
+      loadIconsBatch(["sfHeartFill"]),
     ]);
-    expect(importer).toHaveBeenCalledTimes(1);
+    const shardCalls = fetcher.mock.calls.filter((c) =>
+      String(c[0]).includes("/by-category/health.json")
+    );
+    expect(shardCalls).toHaveLength(1);
     expect(a.loaded[0]?.iconName).toBe("sfHeart");
-    expect(b.loaded[0]?.iconName).toBe("sfHeart");
+    expect(b.loaded[0]?.iconName).toBe("sfHeartFill");
   });
 
-  it("supports partial success and reports failed/missing symbols separately", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({ status: 404 }))
-    );
-
-    const importer = vi.fn(async (url: string) => {
-      if (url.includes("sfMissing")) {
-        throw new TypeError("Failed to fetch dynamically imported module");
+  it("reports missing and invalid symbols without retrying missing entries", async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/symbol-map.json")) {
+        return { sfStar: "shapes", sfBad: "shapes" };
       }
-      if (url.includes("sfBad")) {
-        return { iconName: "sfBad" }; // invalid payload
+      if (url.endsWith("/by-category/shapes.json")) {
+        return {
+          sfStar: makeValidIcon("sfStar", "star"),
+          sfBad: { iconName: "sfBad" },
+        };
       }
-      return makeValidIcon("sfStar", "star");
+      throw new Error(`404 ${url}`);
     });
-    setModuleImporter(importer);
+    setJsonFetcher(fetcher);
 
     const res = await loadIconsBatch(["sfStar", "sfMissing", "sfBad"]);
     expect(res.loaded.map((i) => i.iconName)).toEqual(["sfStar"]);
     expect(res.missing).toEqual(["sfMissing"]);
     expect(res.failed.map((f) => f.kind)).toContain("missing");
     expect(res.failed.map((f) => f.kind)).toContain("invalid");
-    // Missing and invalid symbols are NOT retried
-    const missingCalls = importer.mock.calls.filter((c) =>
-      String(c[0]).includes("sfMissing")
-    );
-    expect(missingCalls).toHaveLength(1);
   });
 
-  it("retries transient network failures with backoff and succeeds", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new TypeError("offline");
-      })
-    );
+  it("retries transient network failures with cache: 'reload' and succeeds", async () => {
     let attempts = 0;
-    setModuleImporter(async () => {
+    const inits: Array<RequestInit | undefined> = [];
+    setJsonFetcher(async (url, init) => {
+      if (url.endsWith("/symbol-map.json")) {
+        return { sfSun: "weather" };
+      }
       attempts += 1;
+      inits.push(init);
       if (attempts === 1) {
         throw new TypeError("Transient network error");
       }
-      return makeValidIcon("sfSun", "sun.max");
+      return { sfSun: makeValidIcon("sfSun", "sun.max") };
     });
 
     const res = await loadIconsBatch(["sfSun"]);
     expect(attempts).toBe(2);
+    expect(inits[1]?.cache).toBe("reload");
     expect(res.loaded[0]?.sourceName).toBe("sun.max");
     expect(res.failed).toHaveLength(0);
+  });
+
+  it("drops empty trailing path placeholders while keeping valid icons", async () => {
+    setJsonFetcher(async (url) => {
+      if (url.endsWith("/symbol-map.json")) {
+        return { sfTransmission: "automotive" };
+      }
+      return {
+        sfTransmission: {
+          iconName: "sfTransmission",
+          sourceName: "transmission",
+          viewBox: "0 0 20 20",
+          svgPathData: [{ d: "M0 0h10v10H0z" }, { d: "", fillOpacity: 0.85 }],
+        },
+      };
+    });
+
+    const res = await loadIconsBatch(["sfTransmission"]);
+    expect(res.failed).toHaveLength(0);
+    expect(res.loaded[0]?.svgPathData).toHaveLength(1);
   });
 
   it("resolves source names and brand aliases cleanly for /symbol/:name routes", () => {

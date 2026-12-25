@@ -99,4 +99,4 @@ export const SUGGESTED_SEARCHES = [
 export const PREVIEW_MULTI_SIZES = [16, 24, 32, 48] as const;
 export const PNG_EXPORT_SIZES = [64, 128, 256, 512, 1024] as const;
 export const CDN_PACKAGE_VERSION = "8.1.3";
-export const CDN_MODULE_BASE = `https://cdn.jsdelivr.net/npm/@bradleyhodges/sfsymbols@${CDN_PACKAGE_VERSION}/dist/module`;
+export const STATIC_ICONS_BASE = "/icons";

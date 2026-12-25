@@ -342,10 +342,29 @@ function scoreEntry(
     return 720 + lengthBonus;
   }
 
-  // 4. Multi-token segment prefix or substring match
+  // 4. Multi-token segment prefix match
   if (tokens.length > 0 && tokens.every((t) => entry.segments.some((s) => s.startsWith(t)))) {
     return 580 + lengthBonus;
   }
+
+  // 4b. Single-token typo match (distance 1 on a whole segment, e.g. "hart" -> "heart")
+  // MUST outrank mid-word substring matches like "hart" inside "chart"
+  if (tokens.length === 1 && queryCompact.length >= 4) {
+    let bestScore = 0;
+    for (let i = 0; i < entry.segments.length; i++) {
+      const seg = entry.segments[i];
+      if (boundedLevenshtein(queryCompact, seg, 1) === 1) {
+        const isFirstSeg = i === 0 ? 40 : 0;
+        const sameFirstChar = seg[0] === queryCompact[0] ? 50 : 0;
+        bestScore = Math.max(bestScore, 410 + isFirstSeg + sameFirstChar);
+      }
+    }
+    if (bestScore > 0) {
+      return bestScore + lengthBonus;
+    }
+  }
+
+  // 4c. Substring / keyword match
   if (
     tokens.length > 0 &&
     tokens.every(
@@ -354,7 +373,7 @@ function scoreEntry(
         entry.keywords.some((k) => k.includes(t))
     )
   ) {
-    return 440 + lengthBonus;
+    return 360 + lengthBonus;
   }
 
   // 5. Combined token + synonym/category/fuzzy match (handles e.g. "rounded arrow pointing right")

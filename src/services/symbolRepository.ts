@@ -1,4 +1,4 @@
-import { CDN_MODULE_BASE, CDN_PACKAGE_VERSION } from "@/constants/symbols";
+import { CDN_PACKAGE_VERSION, STATIC_ICONS_BASE } from "@/constants/symbols";
 import {
   readStorageJson,
   removeStorage,
@@ -14,14 +14,16 @@ import type {
 
 const FILLED_RE = /Fill(?:ed)?(?=[A-Z0-9]|$)/;
 const REQUEST_TIMEOUT_MS = 8000;
-const MAX_CONCURRENCY = 10;
 const MAX_RETRIES = 2;
-const PERSIST_CACHE_KEY = `sf-symbols-icon-cache:v1:${CDN_PACKAGE_VERSION}`;
-const PERSIST_CATEGORIES_KEY = `sf-symbols-categories:v1:${CDN_PACKAGE_VERSION}`;
+const PERSIST_CACHE_KEY = `sf-symbols-icon-cache:v2:${CDN_PACKAGE_VERSION}`;
+const PERSIST_CATEGORIES_KEY = `sf-symbols-categories:v2:${CDN_PACKAGE_VERSION}`;
 const MAX_PERSISTED_ICONS = 280;
 
 export const iconCache = new Map<string, SymbolIcon>();
-const inFlightIcons = new Map<string, Promise<SymbolIcon>>();
+const shardLoaded = new Set<string>();
+const inFlightShards = new Map<string, Promise<Record<string, SymbolIcon>>>();
+let symbolMapCache: Record<string, string> | null = null;
+let symbolMapPromise: Promise<Record<string, string>> | null = null;
 let categoryMappingsCache: CategoryMappings | null = null;
 let categoryMappingsPromise: Promise<CategoryMappings> | null = null;
 let persistTimer: number | null = null;
@@ -51,7 +53,9 @@ function hydratePersistentCache() {
   if (!saved || saved.version !== CDN_PACKAGE_VERSION || !saved.entries) {
     return;
   }
-  const order = Array.isArray(saved.order) ? saved.order : Object.keys(saved.entries);
+  const order = Array.isArray(saved.order)
+    ? saved.order
+    : Object.keys(saved.entries);
   for (const name of order) {
     const entry = saved.entries[name];
     if (isValidIconPayload(entry)) {
@@ -62,8 +66,7 @@ function hydratePersistentCache() {
 }
 
 function schedulePersistCache() {
-  if (typeof window === "undefined") return;
-  if (persistTimer !== null) return;
+  if (typeof window === "undefined" || persistTimer !== null) return;
   persistTimer = window.setTimeout(() => {
     persistTimer = null;
     const entries: Record<string, SymbolIcon> = {};
@@ -75,19 +78,21 @@ function schedulePersistCache() {
         validOrder.push(name);
       }
     }
-    const payload: PersistedIconCache = {
+    writeStorageJson(PERSIST_CACHE_KEY, {
       version: CDN_PACKAGE_VERSION,
       order: validOrder,
       entries,
-    };
-    writeStorageJson(PERSIST_CACHE_KEY, payload);
+    });
   }, 600);
 }
 
 export function clearSymbolCache() {
   iconCache.clear();
   iconAccessOrder.length = 0;
-  inFlightIcons.clear();
+  shardLoaded.clear();
+  inFlightShards.clear();
+  symbolMapCache = null;
+  symbolMapPromise = null;
   categoryMappingsCache = null;
   categoryMappingsPromise = null;
   persistentHydrated = false;
@@ -110,8 +115,7 @@ export function isValidIconPayload(mod: unknown): mod is SymbolIcon {
     typeof m.viewBox === "string" &&
     m.viewBox.trim().split(/[\s,]+/).length === 4 &&
     Array.isArray(m.svgPathData) &&
-    m.svgPathData.length > 0 &&
-    m.svgPathData.every((p) => p && typeof p.d === "string" && p.d.length > 0)
+    m.svgPathData.some((p) => p && typeof p.d === "string" && p.d.length > 0)
   );
 }
 
@@ -120,13 +124,15 @@ function normalizeIconPayload(mod: SymbolIcon): SymbolIcon {
     iconName: mod.iconName,
     sourceName: mod.sourceName,
     viewBox: mod.viewBox,
-    svgPathData: mod.svgPathData.map((p) => ({
-      d: p.d,
-      ...(typeof p.fill === "string" ? { fill: p.fill } : {}),
-      ...(typeof p.fillOpacity === "number" && Number.isFinite(p.fillOpacity)
-        ? { fillOpacity: p.fillOpacity }
-        : {}),
-    })),
+    svgPathData: mod.svgPathData
+      .filter((p) => p && typeof p.d === "string" && p.d.length > 0)
+      .map((p) => ({
+        d: p.d,
+        ...(typeof p.fill === "string" ? { fill: p.fill } : {}),
+        ...(typeof p.fillOpacity === "number" && Number.isFinite(p.fillOpacity)
+          ? { fillOpacity: p.fillOpacity }
+          : {}),
+      })),
   };
 
   if (typeof mod.family === "string" && mod.family.trim()) {
@@ -169,132 +175,116 @@ class SymbolLoadError extends Error {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new SymbolLoadError("timeout", `Timed out loading ${label}`));
-    }, ms);
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      }
-    );
-  });
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function classifyFailure(url: string, err: unknown, name: string): Promise<SymbolLoadError> {
-  if (err instanceof SymbolLoadError) return err;
-  const msg = err instanceof Error ? err.message : String(err);
+export type JsonFetcher = (url: string, init?: RequestInit) => Promise<unknown>;
 
-  if (typeof fetch === "function") {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    try {
-      const res = await fetch(url, { method: "HEAD", signal: controller.signal });
-      if (res.status === 404 || res.status === 410) {
-        return new SymbolLoadError("missing", `Symbol "${name}" was not found (HTTP ${res.status})`);
+let customFetcher: JsonFetcher | null = null;
+
+/** Used by unit tests to inject a deterministic JSON loader without network calls. */
+export function setJsonFetcher(fetcher: JsonFetcher | null) {
+  customFetcher = fetcher;
+}
+
+async function fetchJsonWithRetry<T>(
+  url: string,
+  label: string,
+  forceFresh = false
+): Promise<T> {
+  let lastError: SymbolLoadError | null = null;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    // Bypass stale browser HTTP cache entries on retries or explicit Refresh
+    const init: RequestInit =
+      forceFresh || attempt > 0 ? { cache: "reload" } : {};
+
+    if (customFetcher) {
+      try {
+        return (await customFetcher(url, init)) as T;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const kind: SymbolErrorKind =
+          err instanceof SymbolLoadError
+            ? err.kind
+            : /404|not found/i.test(msg)
+              ? "missing"
+              : "network";
+        lastError = new SymbolLoadError(kind, msg || `Failed to load ${label}`);
+        if (kind === "missing" || kind === "invalid") throw lastError;
+        if (attempt < MAX_RETRIES) {
+          await sleep(200 * Math.pow(2.5, attempt));
+        }
+        continue;
       }
-    } catch {
-      // Network error or CORS on HEAD probe; classify as network below
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      if (res.status === 404 || res.status === 410) {
+        throw new SymbolLoadError(
+          "missing",
+          `${label} was not found (HTTP ${res.status})`
+        );
+      }
+      if (!res.ok) {
+        throw new SymbolLoadError(
+          "network",
+          `HTTP ${res.status} loading ${label}`
+        );
+      }
+      const contentType = res.headers.get("content-type") ?? "";
+      if (contentType && !contentType.includes("json")) {
+        throw new SymbolLoadError(
+          "invalid",
+          `Could not load ${label} (received HTML instead of JSON). Restart the dev server and try again.`
+        );
+      }
+      try {
+        return (await res.json()) as T;
+      } catch {
+        throw new SymbolLoadError(
+          "invalid",
+          `Could not read ${label} because the response was not valid JSON.`
+        );
+      }
+    } catch (err) {
+      if (err instanceof SymbolLoadError) {
+        lastError = err;
+        if (err.kind === "missing" || err.kind === "invalid") throw err;
+      } else if (err instanceof DOMException && err.name === "AbortError") {
+        lastError = new SymbolLoadError("timeout", `Timed out loading ${label}`);
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        lastError = new SymbolLoadError(
+          "network",
+          msg || `Failed to load ${label}`
+        );
+      }
+      if (attempt < MAX_RETRIES) {
+        await sleep(200 * Math.pow(2.5, attempt));
+      }
     } finally {
       clearTimeout(timer);
     }
   }
 
-  return new SymbolLoadError("network", msg || `Failed to load "${name}"`);
+  throw lastError ?? new SymbolLoadError("network", `Failed to load ${label}`);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export type ModuleImporter = (url: string) => Promise<unknown>;
-
-let customImporter: ModuleImporter | null = null;
-
-/** Used by unit tests to inject a deterministic module loader without network calls. */
-export function setModuleImporter(importer: ModuleImporter | null) {
-  customImporter = importer;
-}
-
-function importModule(url: string): Promise<unknown> {
-  if (customImporter) return customImporter(url);
-  return import(/* @vite-ignore */ url);
-}
-
-async function fetchSingleIconWithRetry(name: string): Promise<SymbolIcon> {
-  const url = `${CDN_MODULE_BASE}/${encodeURIComponent(name)}.js`;
-  let lastError: SymbolLoadError | null = null;
-
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      const mod = await withTimeout(importModule(url), REQUEST_TIMEOUT_MS, name);
-      if (!isValidIconPayload(mod)) {
-        throw new SymbolLoadError("invalid", `Invalid symbol payload for "${name}"`);
-      }
-      return normalizeIconPayload(mod);
-    } catch (err) {
-      if (err instanceof SymbolLoadError && err.kind === "invalid") {
-        throw err;
-      }
-      const classified =
-        err instanceof SymbolLoadError && err.kind === "timeout"
-          ? err
-          : await classifyFailure(url, err, name);
-      lastError = classified;
-
-      // Never retry missing symbols or invalid payloads
-      if (classified.kind === "missing" || classified.kind === "invalid") {
-        throw classified;
-      }
-      if (attempt < MAX_RETRIES) {
-        const delay = 220 * Math.pow(2.5, attempt);
-        await sleep(delay);
-      }
-    }
-  }
-
-  throw lastError ?? new SymbolLoadError("network", `Failed to load "${name}"`);
-}
-
-function fetchIconDeduped(name: string): Promise<SymbolIcon> {
-  hydratePersistentCache();
-  const cached = iconCache.get(name);
-  if (cached) {
-    touchOrder(name);
-    return Promise.resolve(cached);
-  }
-  const existing = inFlightIcons.get(name);
-  if (existing) return existing;
-
-  const task = fetchSingleIconWithRetry(name)
-    .then((icon) => {
-      iconCache.set(icon.iconName, icon);
-      if (icon.iconName !== name) iconCache.set(name, icon);
-      touchOrder(icon.iconName);
-      schedulePersistCache();
-      return icon;
-    })
-    .finally(() => {
-      inFlightIcons.delete(name);
-    });
-
-  inFlightIcons.set(name, task);
-  return task;
-}
-
-export async function loadCategoryMappings(forceRefresh = false): Promise<CategoryMappings> {
+export async function loadCategoryMappings(
+  forceRefresh = false
+): Promise<CategoryMappings> {
   if (!forceRefresh && categoryMappingsCache) return categoryMappingsCache;
 
   if (!forceRefresh) {
-    const persisted = readStorageJson<{ version: string; mappings: CategoryMappings }>(
-      PERSIST_CATEGORIES_KEY
-    );
+    const persisted = readStorageJson<{
+      version: string;
+      mappings: CategoryMappings;
+    }>(PERSIST_CATEGORIES_KEY);
     if (
       persisted &&
       persisted.version === CDN_PACKAGE_VERSION &&
@@ -307,71 +297,163 @@ export async function loadCategoryMappings(forceRefresh = false): Promise<Catego
   }
 
   if (!categoryMappingsPromise || forceRefresh) {
-    const url = `${CDN_MODULE_BASE}/_categories.js`;
-    categoryMappingsPromise = (async () => {
-      let lastErr: unknown;
-      for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        try {
-          const mod = (await withTimeout(
-            importModule(url),
-            REQUEST_TIMEOUT_MS,
-            "_categories"
-          )) as { categoryMappings?: unknown };
-          if (!mod?.categoryMappings || typeof mod.categoryMappings !== "object") {
-            throw new SymbolLoadError("invalid", "Invalid category index payload from CDN");
-          }
-          const mappings = mod.categoryMappings as CategoryMappings;
-          categoryMappingsCache = mappings;
-          writeStorageJson(PERSIST_CATEGORIES_KEY, {
-            version: CDN_PACKAGE_VERSION,
-            mappings,
-          });
-          return mappings;
-        } catch (err) {
-          lastErr = err;
-          if (err instanceof SymbolLoadError && err.kind === "invalid") break;
-          if (attempt < MAX_RETRIES) {
-            await sleep(250 * Math.pow(2.5, attempt));
-          }
+    const url = `${STATIC_ICONS_BASE}/categories.json`;
+    categoryMappingsPromise = fetchJsonWithRetry<unknown>(
+      url,
+      "categories.json",
+      forceRefresh
+    )
+      .then((data) => {
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          throw new SymbolLoadError("invalid", "Invalid category index JSON");
         }
-      }
-      categoryMappingsPromise = null;
-      throw lastErr instanceof Error
-        ? lastErr
-        : new Error("Failed to load category index from CDN");
-    })();
+        const mappings = data as CategoryMappings;
+        categoryMappingsCache = mappings;
+        writeStorageJson(PERSIST_CATEGORIES_KEY, {
+          version: CDN_PACKAGE_VERSION,
+          mappings,
+        });
+        return mappings;
+      })
+      .catch((err) => {
+        categoryMappingsPromise = null;
+        throw err;
+      });
   }
 
   return categoryMappingsPromise;
 }
 
-export async function loadIconsBatch(names: string[]): Promise<BatchLoadResult> {
+async function loadSymbolMap(
+  forceRefresh = false
+): Promise<Record<string, string>> {
+  if (!forceRefresh && symbolMapCache) return symbolMapCache;
+  if (!symbolMapPromise || forceRefresh) {
+    const url = `${STATIC_ICONS_BASE}/symbol-map.json`;
+    symbolMapPromise = fetchJsonWithRetry<unknown>(
+      url,
+      "symbol-map.json",
+      forceRefresh
+    )
+      .then((data) => {
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          throw new SymbolLoadError("invalid", "Invalid symbol map JSON");
+        }
+        symbolMapCache = data as Record<string, string>;
+        return symbolMapCache;
+      })
+      .catch((err) => {
+        symbolMapPromise = null;
+        throw err;
+      });
+  }
+  return symbolMapPromise;
+}
+
+async function loadCategoryShard(
+  shardKey: string,
+  forceRefresh = false
+): Promise<Record<string, SymbolIcon>> {
+  if (!forceRefresh && shardLoaded.has(shardKey)) return {};
+  const existing = inFlightShards.get(shardKey);
+  if (existing && !forceRefresh) return existing;
+
+  const safeKey = shardKey.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const url = `${STATIC_ICONS_BASE}/by-category/${encodeURIComponent(safeKey)}.json`;
+
+  const task = fetchJsonWithRetry<unknown>(
+    url,
+    `${safeKey}.json`,
+    forceRefresh
+  )
+    .then((data) => {
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new SymbolLoadError("invalid", `Invalid shard JSON for "${safeKey}"`);
+      }
+      const raw = data as Record<string, unknown>;
+      const valid: Record<string, SymbolIcon> = {};
+      for (const [k, v] of Object.entries(raw)) {
+        if (isValidIconPayload(v)) {
+          const normalized = normalizeIconPayload(v);
+          valid[k] = normalized;
+          iconCache.set(k, normalized);
+          if (normalized.iconName !== k) {
+            iconCache.set(normalized.iconName, normalized);
+          }
+        }
+      }
+      shardLoaded.add(shardKey);
+      return valid;
+    })
+    .finally(() => {
+      inFlightShards.delete(shardKey);
+    });
+
+  inFlightShards.set(shardKey, task);
+  return task;
+}
+
+export async function loadIconsBatch(
+  names: string[],
+  forceRefresh = false
+): Promise<BatchLoadResult> {
   hydratePersistentCache();
   const uniqueNames = Array.from(new Set(names));
-  const toFetch = uniqueNames.filter((n) => !iconCache.has(n));
+  const toFetch = forceRefresh
+    ? uniqueNames
+    : uniqueNames.filter((n) => !iconCache.has(n));
   const failureMap = new Map<string, SymbolLoadFailure>();
 
   if (toFetch.length > 0) {
-    let cursor = 0;
-    const workerCount = Math.min(MAX_CONCURRENCY, toFetch.length);
-
-    const runWorker = async () => {
-      while (cursor < toFetch.length) {
-        const index = cursor;
-        cursor += 1;
-        const name = toFetch[index];
-        try {
-          await fetchIconDeduped(name);
-        } catch (err) {
-          const kind: SymbolErrorKind =
-            err instanceof SymbolLoadError ? err.kind : "network";
-          const message = err instanceof Error ? err.message : String(err);
-          failureMap.set(name, { name, kind, message });
+    try {
+      const symbolMap = await loadSymbolMap(forceRefresh);
+      const shardsNeeded = new Set<string>();
+      for (const name of toFetch) {
+        const shardKey = symbolMap[name];
+        if (!shardKey) {
+          failureMap.set(name, {
+            name,
+            kind: "missing",
+            message: `Symbol "${name}" was not found in index`,
+          });
+          continue;
         }
+        shardsNeeded.add(shardKey);
       }
-    };
 
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      const shardErrors = new Map<string, SymbolLoadFailure>();
+      await Promise.all(
+        Array.from(shardsNeeded).map(async (shardKey) => {
+          try {
+            await loadCategoryShard(shardKey, forceRefresh);
+          } catch (err) {
+            const kind: SymbolErrorKind =
+              err instanceof SymbolLoadError ? err.kind : "network";
+            const message = err instanceof Error ? err.message : String(err);
+            shardErrors.set(shardKey, { name: shardKey, kind, message });
+          }
+        })
+      );
+
+      for (const name of toFetch) {
+        if (iconCache.has(name) || failureMap.has(name)) continue;
+        const shardKey = symbolMap[name];
+        const shardErr = shardKey ? shardErrors.get(shardKey) : undefined;
+        failureMap.set(
+          name,
+          shardErr
+            ? { name, kind: shardErr.kind, message: shardErr.message }
+            : { name, kind: "invalid", message: `Invalid symbol payload for "${name}"` }
+        );
+      }
+    } catch (err) {
+      const kind: SymbolErrorKind =
+        err instanceof SymbolLoadError ? err.kind : "network";
+      const message = err instanceof Error ? err.message : String(err);
+      for (const name of toFetch) {
+        failureMap.set(name, { name, kind, message });
+      }
+    }
   }
 
   const loaded: SymbolIcon[] = [];
@@ -381,6 +463,7 @@ export async function loadIconsBatch(names: string[]): Promise<BatchLoadResult> 
   for (const name of uniqueNames) {
     const icon = iconCache.get(name);
     if (icon) {
+      touchOrder(icon.iconName);
       loaded.push(icon);
       continue;
     }
@@ -391,6 +474,10 @@ export async function loadIconsBatch(names: string[]): Promise<BatchLoadResult> 
     }
   }
 
+  if (loaded.length > 0) {
+    schedulePersistCache();
+  }
+
   return { loaded, failed, missing };
 }
 
@@ -398,9 +485,7 @@ export async function loadIcons(names: string[]): Promise<SymbolIcon[]> {
   const result = await loadIconsBatch(names);
   if (names.length > 0 && result.loaded.length === 0) {
     const first = result.failed[0];
-    throw new Error(
-      first?.message ?? "Could not load any requested icon modules from CDN"
-    );
+    throw new Error(first?.message ?? "Could not load requested symbols");
   }
   return result.loaded;
 }
@@ -469,6 +554,14 @@ export function resolveSymbolBySourceName(
       return name;
     }
   }
+  // Cold-cache fallback: "airpods.pro.gen1" -> sfAirpodsProGen1
+  // Brands are hyphenated upstream: "arch-linux" -> sfBrandArchLinux
+  const compact = target.replace(/[. -]/g, "");
+  const byCamel =
+    allIconNames.find((n) => n.toLowerCase() === `sf${compact}`) ??
+    allIconNames.find((n) => n.toLowerCase() === `sfbrand${compact}`);
+  if (byCamel) return byCamel;
+
   // Exact camelCase iconName fallback (e.g. /symbol/sfHeart or /symbol/sfGithub)
   const exact = allIconNames.find((n) => n.toLowerCase() === target);
   if (exact) return exact;

@@ -9,54 +9,35 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/images/SF-Symbols.png" />
     <meta
       name="description"
-      content="Browse, search, inspect, and export 7,500+ SF Symbols across 31 categories as React JSX, SVG, PNG, or ZIP archives."
+      content="Symbol Lab — an independent, unaffiliated web tool for browsing, searching, inspecting, and copying vector symbols as React components or SVG."
     />
     <meta property="og:url" content="https://sf-symbols.vercel.app/" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="SF Symbols 2.0 by Sina Zare" />
+    <meta property="og:site_name" content="Symbol Lab by Sina Zare" />
     <meta
       property="og:description"
-      content="Browse, search, inspect, and export 7,500+ SF Symbols across 31 categories as React JSX, SVG, PNG, or ZIP archives."
+      content="Symbol Lab — an independent, unaffiliated web tool for browsing, searching, inspecting, and copying vector symbols as React components or SVG."
     />
-    <meta property="og:title" content="SF Symbols 2.0 by Sina Zare" />
+    <meta property="og:title" content="Symbol Lab by Sina Zare" />
     <meta property="og:image" content="https://sf-symbols.vercel.app/images/banner.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@AlphaSparkn" />
-    <meta name="twitter:title" content="SF Symbols 2.0 by Sina Zare" />
+    <meta name="twitter:title" content="Symbol Lab by Sina Zare" />
     <meta
       name="twitter:description"
-      content="Browse, search, inspect, and export 7,500+ SF Symbols across 31 categories as React JSX, SVG, PNG, or ZIP archives."
+      content="Symbol Lab — an independent, unaffiliated web tool for browsing, searching, inspecting, and copying vector symbols as React components or SVG."
     />
     <meta name="twitter:image" content="https://sf-symbols.vercel.app/images/banner.png" />
-    <script>
-      (function () {
-        try {
-          var raw = localStorage.getItem("sf-symbols-preferences");
-          var pref = raw ? JSON.parse(raw) : null;
-          var theme = pref && pref.state && pref.state.theme;
-          var resolved =
-            theme === "dark" || theme === "light"
-              ? theme
-              : window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light";
-          document.documentElement.dataset.theme = resolved;
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", resolved === "dark" ? "#0B1513" : "#F6F7F9");
-        } catch (e) {
-          document.documentElement.dataset.theme = "light";
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
-        "name": "SF Symbols 2.0",
+        "name": "Symbol Lab",
         "url": "https://sf-symbols.vercel.app/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Web",
-        "description": "Browse, search, inspect, and export 7,500+ SF Symbols across 31 categories as React JSX, SVG, PNG, or ZIP archives.",
+        "description": "Independent web tool for browsing, searching, inspecting, and copying vector symbols. Not affiliated with Apple Inc.",
         "author": {
           "@type": "Person",
           "name": "Sina Zare",
@@ -64,7 +45,7 @@
         }
       }
     </script>
-    <title>SF Symbols 2.0 by Sina Zare</title>
+    <title>Symbol Lab by Sina Zare</title>
   </head>
   <body>
     <div id="root"></div>

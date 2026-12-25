@@ -49,7 +49,21 @@ function resolveBackground(bg: string | null | undefined): string | null {
   return HEX_COLOR_RE.test(bg.trim()) ? bg.trim() : null;
 }
 
-export function toJsx(icon: SymbolIcon, options: number | ExportOptions = 24, legacyColor = "currentColor"): string {
+export function toComponentName(sourceName: string): string {
+  const parts = sourceName
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
+  const joined = parts.join("") || "Symbol";
+  const safe = /^[0-9]/.test(joined) ? `Icon${joined}` : `${joined}Icon`;
+  return safe.replace(/[^a-zA-Z0-9_]/g, "");
+}
+
+export function toJsx(
+  icon: SymbolIcon,
+  options: number | ExportOptions = 24,
+  legacyColor = "currentColor"
+): string {
   const opts: ExportOptions =
     typeof options === "number"
       ? { size: options, color: legacyColor }
@@ -60,9 +74,16 @@ export function toJsx(icon: SymbolIcon, options: number | ExportOptions = 24, le
   const vb = getEffectiveViewBox(icon);
   const vbString = formatViewBox(vb);
   const dims = computeSquareFitDimensions(vbString, size);
+  const componentName = toComponentName(icon.sourceName);
+  const aspect = dims.width > 0 ? dims.height / dims.width : 1;
+  const widthExpr = "{size}";
+  const heightExpr =
+    Math.abs(aspect - 1) < 0.005
+      ? "{size}"
+      : `{Math.round(size * ${Math.round(aspect * 1000) / 1000})}`;
 
   const bgRect = bg
-    ? `  <rect x="${vb.minX}" y="${vb.minY}" width="${vb.width}" height="${vb.height}" fill="${escapeXmlAttr(bg)}" />\n`
+    ? `      <rect x="${vb.minX}" y="${vb.minY}" width="${vb.width}" height="${vb.height}" fill="${escapeXmlAttr(bg)}" />\n`
     : "";
 
   const paths = icon.svgPathData
@@ -72,11 +93,26 @@ export function toJsx(icon: SymbolIcon, options: number | ExportOptions = 24, le
         typeof p.fillOpacity === "number" && Number.isFinite(p.fillOpacity)
           ? ` fillOpacity={${p.fillOpacity}}`
           : "";
-      return `  <path d="${escapeXmlAttr(p.d)}"${fill}${opacity} />`;
+      return `      <path d="${escapeXmlAttr(p.d)}"${fill}${opacity} />`;
     })
     .join("\n");
 
-  return `<svg\n  width="${dims.width}"\n  height="${dims.height}"\n  viewBox="${vbString}"\n  fill="${escapeXmlAttr(color)}"\n  xmlns="http://www.w3.org/2000/svg"\n>\n${bgRect}${paths}\n</svg>`;
+  return [
+    `export function ${componentName}({ size = ${size}, color = "${escapeXmlAttr(color)}", ...props }) {`,
+    `  return (`,
+    `    <svg`,
+    `      width=${widthExpr}`,
+    `      height=${heightExpr}`,
+    `      viewBox="${vbString}"`,
+    `      fill={color}`,
+    `      xmlns="http://www.w3.org/2000/svg"`,
+    `      {...props}`,
+    `    >`,
+    `${bgRect}${paths}`,
+    `    </svg>`,
+    `  );`,
+    `}`,
+  ].join("\n");
 }
 
 export function toSvg(icon: SymbolIcon, options: number | ExportOptions = 24, legacyColor = "#0B1A17"): string {

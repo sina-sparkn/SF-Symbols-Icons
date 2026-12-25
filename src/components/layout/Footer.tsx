@@ -17,21 +17,14 @@ export function Footer() {
         </a>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs pr-16">
-          <a
-            href="https://github.com/sina-sparkn/SF-Symbols-Icons/blob/main/LICENSE"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] transition-colors"
-          >
-            License: MIT
-          </a>
+          <span>Not affiliated with Apple Inc.</span>
           <a
             href="https://www.apple.com/legal/sla/docs/xcode.pdf"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] transition-colors"
           >
-            Apple SF Symbols (Apple platforms only)
+            Apple artwork license terms
           </a>
         </div>
       </div>

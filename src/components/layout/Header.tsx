@@ -23,7 +23,7 @@ export function Header({
           onGoHome();
         }}
         className="flex items-center gap-2 min-[375px]:gap-2.5 group shrink-0"
-        aria-label="SF Symbols home"
+        aria-label="Symbol Lab home"
       >
         <img
           src="/images/SF-Symbols.png"
@@ -31,7 +31,7 @@ export function Header({
           className="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 rounded-lg transition-transform duration-300 group-hover:scale-105"
         />
         <span className="text-[15px] min-[375px]:text-base sm:text-lg font-bold tracking-[-0.025em] whitespace-nowrap">
-          SF Symbols
+          Symbol Lab
         </span>
       </a>
 
@@ -67,7 +67,7 @@ export function Header({
         </button>
 
         <a
-          href="https://github.com/sina-sparkn/SF-Symbols-Icons"
+          href="https://github.com/sina-sparkn/Symbol-Lab"
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Star on GitHub"

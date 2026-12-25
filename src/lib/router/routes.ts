@@ -82,7 +82,7 @@ export function parseRoute(pathname: string, search = ""): AppRoute {
     } catch {
       return { kind: "not-found", pathname: clean };
     }
-    if (!/^[a-zA-Z0-9._-]+$/.test(decoded)) {
+    if (!/^[a-zA-Z0-9._-]+( \d+(\.[a-zA-Z0-9._-]+)?)?$/.test(decoded)) {
       return { kind: "not-found", pathname: clean };
     }
     return {

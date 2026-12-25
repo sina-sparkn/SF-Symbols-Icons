@@ -60,6 +60,15 @@ describe("searchEngine", () => {
     expect(results[0]).toMatch(/sfArrowRightCircle/);
   });
 
+  it("ranks 'hart' typo for heart icons ahead of chart substring icons", () => {
+    const pool = ["sfChartBar", "sfChartLineUptrendXyaxis", "sfChart", "sfHeart", "sfHeartFill"];
+    const index = buildSymbolIndex(pool);
+    const results = searchSymbols(pool, "hart", index);
+    expect(results[0]).toBe("sfHeart");
+    expect(results.indexOf("sfHeart")).toBeLessThan(results.indexOf("sfChart"));
+    expect(results.indexOf("sfHeartFill")).toBeLessThan(results.indexOf("sfChart"));
+  });
+
   it("tolerates typos via bounded Levenshtein distance", () => {
     expect(boundedLevenshtein("calender", "calendar", 2)).toBe(1);
     const index = buildSymbolIndex(SAMPLE_POOL);

@@ -35,7 +35,7 @@ export function BulkBar({
     >
       <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2.5 rounded-2xl border border-[var(--line-strong)] bg-[var(--surface-elevated)] backdrop-blur-xl shadow-[0_20px_50px_-16px_rgba(0,0,0,0.35)]">
         <span
-          title={`Limited to ${MAX_BULK_EXPORT_COUNT} symbols per export under Apple's licensing terms`}
+          title={`Limited to ${MAX_BULK_EXPORT_COUNT} symbols per ZIP archive`}
           className="text-xs font-semibold text-[var(--ink)] px-1.5 tabular-nums whitespace-nowrap"
         >
           {selectedCount}/{MAX_BULK_EXPORT_COUNT} selected

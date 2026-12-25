@@ -20,11 +20,16 @@ const sampleIcon: SymbolIcon = {
 };
 
 describe("export utilities", () => {
-  it("escapes XML attributes safely in JSX and SVG output", () => {
+  it("escapes XML attributes safely and generates a props-accepting JSX component", () => {
     expect(escapeXmlAttr('a"b<c>&\'d')).toBe("a&quot;b&lt;c&gt;&amp;&apos;d");
     const jsx = toJsx(sampleIcon, { size: 48, color: "#0A7F68" });
-    expect(jsx).toContain('width="48"');
-    expect(jsx).toContain('height="24"'); // preserves 2:1 aspect ratio
+    expect(jsx).toContain(
+      'export function HeartIcon({ size = 48, color = "#0A7F68", ...props })'
+    );
+    expect(jsx).toContain("width={size}");
+    expect(jsx).toContain("height={Math.round(size * 0.5)}"); // preserves 2:1 aspect ratio
+    expect(jsx).toContain("fill={color}");
+    expect(jsx).toContain("{...props}");
     expect(jsx).toContain("fillOpacity={0.8}");
     expect(jsx).not.toContain('" onclick="');
 

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Categories } from "@/constants/symbols";
 
 export function CategoryRail({
@@ -7,6 +8,40 @@ export function CategoryRail({
   category: string;
   onSelectCategory: (category: string) => void;
 }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [edges, setEdges] = useState({ showLeft: false, showRight: false });
+
+  const updateEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const showLeft = el.scrollLeft > 2;
+    const showRight = maxScroll - el.scrollLeft > 2;
+    setEdges((prev) =>
+      prev.showLeft === showLeft && prev.showRight === showRight
+        ? prev
+        : { showLeft, showRight }
+    );
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    updateEdges();
+    el.addEventListener("scroll", updateEdges, { passive: true });
+    window.addEventListener("resize", updateEdges, { passive: true });
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(updateEdges)
+        : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", updateEdges);
+      window.removeEventListener("resize", updateEdges);
+      ro?.disconnect();
+    };
+  }, [updateEdges]);
+
   return (
     <section
       id="library"
@@ -22,8 +57,22 @@ export function CategoryRail({
       </div>
 
       <div className="relative">
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[var(--paper)] to-transparent z-10" />
-        <div className="category-scroll flex items-center gap-1.5 overflow-x-auto pb-2">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-[var(--paper)] to-transparent z-10 transition-opacity duration-200 ${
+            edges.showLeft ? "opacity-100" : "opacity-0"
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[var(--paper)] to-transparent z-10 transition-opacity duration-200 ${
+            edges.showRight ? "opacity-100" : "opacity-0"
+          }`}
+        />
+        <div
+          ref={scrollRef}
+          className="category-scroll flex items-center gap-1.5 overflow-x-auto pb-2"
+        >
           {Categories.map((item) => {
             const isActive = category === item;
             return (
