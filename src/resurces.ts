@@ -1,56 +1,3 @@
-export const MockData = [
-  {
-    id: 1,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 2,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 3,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 4,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 5,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 6,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 7,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 8,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 9,
-    svgCode: "",
-    svgName: [""],
-  },
-  {
-    id: 10,
-    svgCode: "",
-    svgName: [""],
-  },
-];
-
 export const Categories = [
   "arrows",
   "communication",
@@ -67,7 +14,6 @@ export const Categories = [
   "gaming",
   "connectivity",
   "transportation",
-  "automation",
   "accessibility",
   "home",
   "fitness",
@@ -80,3 +26,14 @@ export const Categories = [
   "math",
   "text formatting",
 ].sort();
+
+// Upstream @bradleyhodges/sfsymbols categoryMappings keys (note upstream typo "indicies")
+export const CategoryKeyMap: Record<string, string> = {
+  "camera & photos": "camera__photos",
+  "objects & tools": "objects__tools",
+  "privacy & security": "privacy__security",
+  "text formatting": "text_formatting",
+  indices: "indicies",
+};
+
+export const SKELETON_COUNT = 10;

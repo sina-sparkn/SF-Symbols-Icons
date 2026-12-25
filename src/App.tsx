@@ -1,119 +1,250 @@
-import { useState, useEffect, useRef } from "react";
-import axios from "axios";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import "./App.css";
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
-import { MockData, Categories } from "./resurces";
+import { Categories, CategoryKeyMap, SKELETON_COUNT } from "./resurces";
 
-type Data = {
-  id: number;
-  svgCode: string;
-  svgName: string[];
+type SymbolPath = {
+  d: string;
+  fill?: string;
+  fillOpacity?: number;
 };
+
+type SymbolIcon = {
+  iconName: string;
+  sourceName: string;
+  viewBox: string;
+  svgPathData: SymbolPath[];
+};
+
+type CategoryMappings = Record<string, string[]>;
 
 type Filters = "All" | "Outline" | "Filled";
 
-type CopySvgKey = {
+type CopyState = {
   isCopied: boolean;
   name: string;
+  error: boolean;
 };
 
+const CDN_BASE =
+  "https://cdn.jsdelivr.net/npm/@bradleyhodges/sfsymbols@8.1.3/dist/module";
+const ITEMS_PER_PAGE = 30;
+const FILLED_RE = /Fill(?:ed)?(?=[A-Z0-9]|$)/;
+
+let categoryMappingsPromise: Promise<CategoryMappings> | null = null;
+const iconCache = new Map<string, SymbolIcon>();
+
+function loadCategoryMappings(): Promise<CategoryMappings> {
+  if (!categoryMappingsPromise) {
+    categoryMappingsPromise = import(/* @vite-ignore */ `${CDN_BASE}/_categories.js`)
+      .then((mod: { categoryMappings: CategoryMappings }) => mod.categoryMappings)
+      .catch((err) => {
+        categoryMappingsPromise = null;
+        throw err;
+      });
+  }
+  return categoryMappingsPromise;
+}
+
+async function loadIcons(names: string[]): Promise<SymbolIcon[]> {
+  const missing = names.filter((n) => !iconCache.has(n));
+  if (missing.length > 0) {
+    const results = await Promise.allSettled(
+      missing.map((name) =>
+        import(/* @vite-ignore */ `${CDN_BASE}/${name}.js`).then(
+          (mod: SymbolIcon) => ({
+            iconName: mod.iconName,
+            sourceName: mod.sourceName,
+            viewBox: mod.viewBox,
+            svgPathData: mod.svgPathData,
+          })
+        )
+      )
+    );
+    for (const res of results) {
+      if (res.status === "fulfilled" && res.value.iconName) {
+        iconCache.set(res.value.iconName, res.value);
+      }
+    }
+  }
+  return names.map((n) => iconCache.get(n)).filter((x): x is SymbolIcon => Boolean(x));
+}
+
+function toDisplayName(iconName: string): string {
+  return iconName
+    .replace(/^sf/, "")
+    .replace(/([a-z])([A-Z])/g, "$1.$2")
+    .replace(/([a-zA-Z])([0-9])/g, "$1.$2")
+    .replace(/([0-9])([A-Z])/g, "$1.$2")
+    .toLowerCase();
+}
+
+function isFilledIcon(iconName: string): boolean {
+  return FILLED_RE.test(iconName);
+}
+
+function toJsx(icon: SymbolIcon): string {
+  const paths = icon.svgPathData
+    .map((p) => {
+      const fill = p.fill ? ` fill="${p.fill}"` : "";
+      const opacity =
+        p.fillOpacity !== undefined ? ` fillOpacity={${p.fillOpacity}}` : "";
+      return `  <path d="${p.d}"${fill}${opacity} />`;
+    })
+    .join("\n");
+  return `<svg width="28" height="28" viewBox="${icon.viewBox}" fill="currentColor" xmlns="http://www.w3.org/2000/svg">\n${paths}\n</svg>`;
+}
+
 function App() {
-  const [data, setData] = useState<Data[]>();
-  const [searchedData, setSearchedData] = useState<Data[]>();
-  const [filteredData, setFilteredData] = useState<Data[]>();
-  const [streamData, setStreamData] = useState<Data[]>([]);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [initialLoad, setInitialLoad] = useState(false);
-  const itemsPerPage = 30;
+  const [categoryNames, setCategoryNames] = useState<string[]>([]);
+  const [visibleIcons, setVisibleIcons] = useState<SymbolIcon[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedOption, setSelectedOption] = useState<Filters>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [category, setCategory] = useState("accessibility");
-  const [copied, setCopied] = useState<CopySvgKey>({
+  const [copied, setCopied] = useState<CopyState>({
     isCopied: false,
     name: "",
+    error: false,
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+
+  const copyTimerRef = useRef<number | null>(null);
+  const lastItemRef = useRef<HTMLDivElement | null>(null);
+  const isInView = useInView(lastItemRef, { once: false });
 
   const { scrollY } = useScroll();
-  const scale = useTransform(scrollY, [400, 410], [0, 1]);
-
-  const lastItem = useRef(null);
-  const isInView = useInView(lastItem, { once: false });
+  const scale = useTransform(scrollY, [300, 420], [0, 1]);
 
   useEffect(() => {
-    if (currentPage > 1 && initialLoad) {
-      axios({
-        method: "get",
-        url: `https://lktiktfqfsppoevfxkla.supabase.co/storage/v1/object/public/svgs/sf-symbols/${category}.json`,
-        responseType: "json",
-      })
-        .then((res) => {
-          const results: Data[] = res.data.slice(
-            (currentPage - 1) * itemsPerPage,
-            currentPage * itemsPerPage
-          );
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
-          setStreamData((prevData) => [...prevData, ...results]);
-        })
-        .catch((err) => {
-          console.error(err);
-        });
-    }
-  }, [currentPage]);
-
+  // Load category index once and resolve the selected category's icon names
   useEffect(() => {
+    let active = true;
     setLoading(true);
+    setError(null);
+    setCategoryNames([]);
+    setVisibleIcons([]);
     setCurrentPage(1);
-    setStreamData([]);
-    setStreamData(MockData);
-    axios({
-      method: "get",
-      url: `https://lktiktfqfsppoevfxkla.supabase.co/storage/v1/object/public/svgs/sf-symbols/${category}.json`,
-    }).then((res) => {
-      const results: Data[] = res.data.slice(0, itemsPerPage);
+    setSearchQuery("");
+    setSelectedOption("All");
 
-      setInitialLoad(true);
+    loadCategoryMappings()
+      .then((mappings) => {
+        if (!active) return;
+        const key = CategoryKeyMap[category] ?? category;
+        const names = mappings[key] ?? [];
+        setCategoryNames(names);
+        if (names.length === 0) {
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Could not load SF-Symbols from CDN. Check your connection and try again.");
+        setLoading(false);
+      });
 
-      setStreamData([]);
+    return () => {
+      active = false;
+    };
+  }, [category, retryToken]);
 
-      setStreamData((prevData) => [...prevData, ...results]);
-
-      setData(res.data);
-      setSearchedData(res.data);
-      setFilteredData(res.data);
-      setSearchQuery("");
-      setSelectedOption("All");
-      setLoading(false);
+  // Derive filtered icon names cleanly (no stale state between search and filter)
+  const filteredNames = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return categoryNames.filter((name) => {
+      if (selectedOption === "Filled" && !isFilledIcon(name)) return false;
+      if (selectedOption === "Outline" && isFilledIcon(name)) return false;
+      if (!query) return true;
+      const display = iconCache.get(name)?.sourceName ?? toDisplayName(name);
+      return display.includes(query) || name.toLowerCase().includes(query);
     });
-  }, [category]);
+  }, [categoryNames, searchQuery, selectedOption]);
+
+  const targetCount = currentPage * ITEMS_PER_PAGE;
+  const pageNames = useMemo(
+    () => filteredNames.slice(0, targetCount),
+    [filteredNames, targetCount]
+  );
+  const hasMore = pageNames.length < filteredNames.length;
+
+  // Fetch only the currently visible slice (cached per icon, cancels stale requests)
+  useEffect(() => {
+    let active = true;
+    if (categoryNames.length === 0) return;
+    if (pageNames.length === 0) {
+      setVisibleIcons([]);
+      setLoading(false);
+      setLoadingMore(false);
+      return;
+    }
+
+    const needsFetch = pageNames.some((n) => !iconCache.has(n));
+    if (needsFetch) {
+      if (currentPage === 1) {
+        setLoading(true);
+      } else {
+        setLoadingMore(true);
+      }
+    }
+
+    loadIcons(pageNames)
+      .then((icons) => {
+        if (!active) return;
+        setVisibleIcons(icons);
+        setLoading(false);
+        setLoadingMore(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Failed to load some icon modules from CDN.");
+        setLoading(false);
+        setLoadingMore(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [pageNames, categoryNames.length, currentPage]);
 
   useEffect(() => {
-    if (isInView) {
-      setCurrentPage(currentPage + 1);
+    if (isInView && !loading && !loadingMore && hasMore) {
+      setCurrentPage((prev) => prev + 1);
     }
-  }, [isInView]);
+  }, [isInView, loading, loadingMore, hasMore]);
 
-  function renderSvgCode(svgCode: string | null) {
-    if (svgCode === null) {
-      return null;
-    } else {
-      return <div dangerouslySetInnerHTML={{ __html: svgCode as string }} />;
+  const copyIconJsx = useCallback(async (icon: SymbolIcon) => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
     }
-  }
-
-  async function copyTextToClipboard(text: string, name: string) {
     try {
-      await navigator.clipboard.writeText(text);
-
-      setCopied({ isCopied: true, name });
-
-      setTimeout(() => {
-        setCopied({ isCopied: false, name });
-      }, 1500);
-    } catch (error) {
-      console.error(error);
+      await navigator.clipboard.writeText(toJsx(icon));
+      setCopied({ isCopied: true, name: icon.iconName, error: false });
+    } catch (err) {
+      console.error(err);
+      setCopied({ isCopied: false, name: icon.iconName, error: true });
     }
-  }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied({ isCopied: false, name: "", error: false });
+    }, 1500);
+  }, []);
+
+  const handleFilterChange = (next: Filters) => {
+    setSelectedOption(next);
+    setCurrentPage(1);
+  };
 
   return (
     <main className="antialiased font-medium">
@@ -143,7 +274,7 @@ function App() {
 
         <div className="mb-32 mx-5 md:mx-20 lg:mx-40 flex flex-col gap-1.5 text-zinc-600 text-sm relative">
           <div className="flex flex-wrap gap-2">
-            <p>5000+ Symbols</p> - <p>React Compatible</p> -
+            <p>7000+ Symbols</p> - <p>React Compatible</p> -
             <div>
               Code by{" "}
               <a
@@ -216,25 +347,26 @@ function App() {
           </div>
 
           <div className="relative">
-            <div className="absolute w-10 h-10 bg-gradient-to-l from-teal-100 to-transparent right-0 top-0" />
-            <ul className="grid grid-flow-col items-center gap-3 w-full pb-4 overflow-x-scroll">
+            <div className="pointer-events-none absolute w-10 h-10 bg-gradient-to-l from-teal-100 to-transparent right-0 top-0" />
+            <ul className="grid grid-flow-col items-center gap-3 w-full pb-4 overflow-x-auto">
               {Categories.map((item) => (
-                <li
-                  key={item}
-                  onClick={() => {
-                    setCategory(item);
-                  }}
-                  className={`cursor-pointer border border-teal-400 px-5 py-1.5 rounded-lg w-max duration-150 ${
-                    category !== item && "hover:bg-teal-200"
-                  } ${category === item ? "bg-teal-200 " : ""}`}
-                >
-                  <span
-                    className={`capitalize ${
-                      category === item && "text-teal-700"
+                <li key={item}>
+                  <button
+                    type="button"
+                    aria-pressed={category === item}
+                    onClick={() => setCategory(item)}
+                    className={`cursor-pointer border border-teal-400 px-5 py-1.5 rounded-lg w-max duration-150 ${
+                      category !== item ? "hover:bg-teal-200" : "bg-teal-200"
                     }`}
                   >
-                    {item}
-                  </span>
+                    <span
+                      className={`capitalize ${
+                        category === item ? "text-teal-700" : ""
+                      }`}
+                    >
+                      {item}
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -277,35 +409,11 @@ function App() {
             <input
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                const query = e.target.value.toLowerCase();
-                const _searchedData = data?.filter((item) => {
-                  if (item.svgName[0].includes(query)) return true;
-                });
-
-                if (query === "") {
-                  setSearchedData(data);
-                  setFilteredData(data);
-                } else {
-                  setSearchedData(_searchedData);
-                  if (selectedOption === "Filled") {
-                    setFilteredData(
-                      searchedData?.filter((item) =>
-                        item.svgName[0].includes("fill")
-                      )
-                    );
-                  } else if (selectedOption === "Outline") {
-                    setFilteredData(
-                      searchedData?.filter(
-                        (item) => !item.svgName[0].includes("fill")
-                      )
-                    );
-                  } else {
-                    setFilteredData(_searchedData);
-                  }
-                }
+                setCurrentPage(1);
               }}
-              className="w-full p-3 py-4 outline-transparent rounded-xl mx-1"
+              className="w-full p-3 py-4 focus:outline-none rounded-xl mx-1"
               placeholder={`Search ${category} symbols ...`}
+              aria-label={`Search ${category} symbols`}
               type="search"
               name="search"
               value={searchQuery}
@@ -313,215 +421,213 @@ function App() {
           </div>
 
           <div className="flex flex-col text-black mt-2 lg:mt-0">
-            <div className="flex">
-              <button
-                onClick={() => {
-                  setSelectedOption("All");
-
-                  setFilteredData(searchedData);
-                }}
-                className={`border border-teal-200 w-full lg:px-7 rounded-l-lg py-2 duration-200 ${
-                  selectedOption !== "All" && "hover:bg-teal-100"
-                } ${selectedOption === "All" && "bg-teal-100 text-teal-500"}`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedOption("Outline");
-
-                  const filteredData = searchedData?.filter(
-                    (item) => !item.svgName[0].includes("fill")
-                  );
-                  setFilteredData(filteredData);
-                }}
-                className={`border border-teal-200 w-full lg:px-7 py-2 duration-200 ${
-                  selectedOption !== "Outline" && "hover:bg-teal-100"
-                } ${
-                  selectedOption === "Outline" && "bg-teal-100 text-teal-500"
-                }`}
-              >
-                Outline
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedOption("Filled");
-
-                  const filteredData = searchedData?.filter((item) =>
-                    item.svgName[0].includes("fill")
-                  );
-
-                  setFilteredData(filteredData);
-                }}
-                className={`border border-teal-200 w-full lg:px-7 rounded-r-lg py-2 duration-200 ${
-                  selectedOption !== "Filled" && "hover:bg-teal-100"
-                } ${
-                  selectedOption === "Filled" && "bg-teal-100 text-teal-500"
-                }`}
-              >
-                Filled
-              </button>
+            <div className="flex" role="group" aria-label="Symbol style filter">
+              {(["All", "Outline", "Filled"] as Filters[]).map((option, idx) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={selectedOption === option}
+                  onClick={() => handleFilterChange(option)}
+                  className={`border border-teal-200 w-full lg:px-7 py-2 duration-200 ${
+                    idx === 0 ? "rounded-l-lg" : idx === 2 ? "rounded-r-lg" : ""
+                  } ${
+                    selectedOption !== option
+                      ? "hover:bg-teal-100"
+                      : "bg-teal-100 text-teal-600"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
             </div>
           </div>
         </section>
       </section>
 
       <section className="mx-5 md:mx-20 lg:mx-40 mt-12 mb-10">
-        <div
-          className={`grid ${
-            filteredData?.length === 0
-              ? "grid-cols-1 sm:grid-cols-1 md:grid-cols-1 lg:grid-cols-1 xl:grid-cols-1 2xl:grid-cols-1"
-              : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7"
-          } w-full justify-items-center content-center place-items-center place-content-center gap-y-7`}
-        >
-          {filteredData?.length === 0 && (
-            <div className="w-full m-auto text-zinc-500 flex flex-col gap-4 items-center justify-center mt-5 mb-2 h-48 text-center">
-              <svg
-                className="w-7 h-7"
-                width="28"
-                height="28"
-                viewBox="0 0 28 28"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M7.20948 24.4712H9.74073C9.98682 24.4712 10.1626 24.5415 10.3384 24.7173L12.1431 26.5103C13.6196 27.9985 14.9907 27.9868 16.4673 26.5103L18.272 24.7173C18.4478 24.5415 18.6235 24.4712 18.8696 24.4712H21.4009C23.4985 24.4712 24.4712 23.5103 24.4712 21.4009V18.8696C24.4712 18.6235 24.5415 18.4595 24.7173 18.272L26.4985 16.4673C27.9868 14.9907 27.9751 13.6314 26.4985 12.1431L24.7173 10.3384C24.5415 10.1626 24.4712 9.98682 24.4712 9.75245V7.20948C24.4712 5.12354 23.5103 4.13916 21.4009 4.13916H18.8696C18.6235 4.13916 18.4478 4.08057 18.272 3.90479L16.4673 2.11182C14.9907 0.623539 13.6196 0.635258 12.1431 2.11182L10.3384 3.90479C10.1626 4.08057 9.98682 4.13916 9.74073 4.13916H7.20948C5.11182 4.13916 4.13916 5.1001 4.13916 7.20948V9.75245C4.13916 9.98682 4.08057 10.1626 3.90479 10.3384L2.11182 12.1431C0.623539 13.6314 0.635258 14.9907 2.11182 16.4673L3.90479 18.272C4.08057 18.4595 4.13916 18.6235 4.13916 18.8696V21.4009C4.13916 23.4985 5.11182 24.4712 7.20948 24.4712ZM7.20948 22.6079C6.16651 22.6079 6.00245 22.4439 6.00245 21.4009V18.2485C6.00245 17.897 5.89698 17.6274 5.63916 17.3696L3.42432 15.1665C2.68604 14.4165 2.68604 14.2056 3.42432 13.4556L5.63916 11.2524C5.89698 10.9946 6.00245 10.7251 6.00245 10.3618V7.20948C6.00245 6.15479 6.15479 6.00245 7.20948 6.00245H10.3618C10.7251 6.00245 10.9946 5.9087 11.2524 5.63916L13.4556 3.42432C14.2056 2.68604 14.4165 2.68604 15.1548 3.42432L17.3696 5.63916C17.6157 5.9087 17.897 6.00245 18.2485 6.00245H21.4009C22.4439 6.00245 22.6079 6.16651 22.6079 7.20948V10.3618C22.6079 10.7251 22.7251 10.9946 22.9829 11.2524L25.1978 13.4556C25.936 14.2056 25.936 14.4165 25.1978 15.1665L22.9829 17.3696C22.7251 17.6274 22.6079 17.897 22.6079 18.2485V21.4009C22.6079 22.4439 22.4439 22.6079 21.4009 22.6079H18.2485C17.897 22.6079 17.6157 22.7134 17.3696 22.9829L15.1548 25.1978C14.4165 25.936 14.2056 25.936 13.4556 25.1978L11.2524 22.9829C10.9946 22.7134 10.7251 22.6079 10.3618 22.6079H7.20948Z"
-                  fill="currentColor"
-                />
-                <path
-                  d="M10.3154 19.2681C10.585 19.2681 10.8193 19.1626 10.9951 18.9751L14.3115 15.647L17.6514 18.9751C17.8272 19.1509 18.0498 19.2681 18.3194 19.2681C18.835 19.2681 19.2569 18.8345 19.2569 18.3189C19.2569 18.0493 19.1631 17.8384 18.9756 17.6509L15.6475 14.3228L18.9873 10.9712C19.1865 10.772 19.2686 10.5728 19.2686 10.3149C19.2686 9.78759 18.8467 9.37744 18.3311 9.37744C18.085 9.37744 17.8858 9.47119 17.6865 9.6704L14.3115 13.0103L10.9717 9.68212C10.7959 9.49462 10.585 9.40087 10.3154 9.40087C9.7998 9.40087 9.37793 9.79931 9.37793 10.3267C9.37793 10.5845 9.48339 10.8071 9.65918 10.9829L12.9873 14.3228L9.65918 17.6626C9.48339 17.8384 9.37793 18.061 9.37793 18.3189C9.37793 18.8345 9.7998 19.2681 10.3154 19.2681Z"
-                  fill="currentColor"
-                />
-              </svg>
-              no SF-Symbols for "{searchQuery}"
-            </div>
-          )}
+        {error && (
+          <div className="w-full m-auto text-zinc-600 flex flex-col gap-4 items-center justify-center mt-5 mb-2 h-48 text-center">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => setRetryToken((t) => t + 1)}
+              className="border border-teal-400 bg-teal-200 hover:bg-teal-300 text-teal-900 rounded-lg px-5 py-2 duration-200"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
-          {filteredData?.length !== 0 && (
-            <div key={category}>
-              <h3 className="capitalize p-1.5 relative text-inherit text-center text-zinc-700 font-semibold duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex flex-col items-center gap-1 justify-center">
-                <motion.span
-                  initial={{ opacity: 0, scale: 0.5 }}
-                  animate={{ opacity: 1, scale: 1 }}
+        {!error && (
+          <div
+            className={`grid ${
+              !loading && filteredNames.length === 0
+                ? "grid-cols-1"
+                : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7"
+            } w-full justify-items-center content-center place-items-center place-content-center gap-y-7`}
+          >
+            {!loading && filteredNames.length === 0 && (
+              <div className="w-full m-auto text-zinc-500 flex flex-col gap-4 items-center justify-center mt-5 mb-2 h-48 text-center">
+                <svg
+                  className="w-7 h-7"
+                  width="28"
+                  height="28"
+                  viewBox="0 0 28 28"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
                 >
-                  {category}
-                </motion.span>
-                {!loading && (
-                  <motion.span
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.1 }}
-                    className="text-zinc-600 bg-zinc-200 rounded-full px-2 py-0.5 text-xs"
-                  >
-                    {searchQuery.length > 0 || selectedOption !== "All"
-                      ? filteredData?.length
-                      : data?.length}{" "}
-                    Symbols
-                  </motion.span>
-                )}
-                {selectedOption !== "All" && (
-                  <motion.span
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.1 }}
-                    key={selectedOption}
-                    className="text-teal-700 mt-1 bg-teal-200 rounded-full px-2 py-0.5 text-xs"
-                  >
-                    {selectedOption}
-                  </motion.span>
-                )}
-              </h3>
-              <div className="h-10 mt-1.5" />
-            </div>
-          )}
+                  <path
+                    d="M7.20948 24.4712H9.74073C9.98682 24.4712 10.1626 24.5415 10.3384 24.7173L12.1431 26.5103C13.6196 27.9985 14.9907 27.9868 16.4673 26.5103L18.272 24.7173C18.4478 24.5415 18.6235 24.4712 18.8696 24.4712H21.4009C23.4985 24.4712 24.4712 23.5103 24.4712 21.4009V18.8696C24.4712 18.6235 24.5415 18.4595 24.7173 18.272L26.4985 16.4673C27.9868 14.9907 27.9751 13.6314 26.4985 12.1431L24.7173 10.3384C24.5415 10.1626 24.4712 9.98682 24.4712 9.75245V7.20948C24.4712 5.12354 23.5103 4.13916 21.4009 4.13916H18.8696C18.6235 4.13916 18.4478 4.08057 18.272 3.90479L16.4673 2.11182C14.9907 0.623539 13.6196 0.635258 12.1431 2.11182L10.3384 3.90479C10.1626 4.08057 9.98682 4.13916 9.74073 4.13916H7.20948C5.11182 4.13916 4.13916 5.1001 4.13916 7.20948V9.75245C4.13916 9.98682 4.08057 10.1626 3.90479 10.3384L2.11182 12.1431C0.623539 13.6314 0.635258 14.9907 2.11182 16.4673L3.90479 18.272C4.08057 18.4595 4.13916 18.6235 4.13916 18.8696V21.4009C4.13916 23.4985 5.11182 24.4712 7.20948 24.4712ZM7.20948 22.6079C6.16651 22.6079 6.00245 22.4439 6.00245 21.4009V18.2485C6.00245 17.897 5.89698 17.6274 5.63916 17.3696L3.42432 15.1665C2.68604 14.4165 2.68604 14.2056 3.42432 13.4556L5.63916 11.2524C5.89698 10.9946 6.00245 10.7251 6.00245 10.3618V7.20948C6.00245 6.15479 6.15479 6.00245 7.20948 6.00245H10.3618C10.7251 6.00245 10.9946 5.9087 11.2524 5.63916L13.4556 3.42432C14.2056 2.68604 14.4165 2.68604 15.1548 3.42432L17.3696 5.63916C17.6157 5.9087 17.897 6.00245 18.2485 6.00245H21.4009C22.4439 6.00245 22.6079 6.16651 22.6079 7.20948V10.3618C22.6079 10.7251 22.7251 10.9946 22.9829 11.2524L25.1978 13.4556C25.936 14.2056 25.936 14.4165 25.1978 15.1665L22.9829 17.3696C22.7251 17.6274 22.6079 17.897 22.6079 18.2485V21.4009C22.6079 22.4439 22.4439 22.6079 21.4009 22.6079H18.2485C17.897 22.6079 17.6157 22.7134 17.3696 22.9829L15.1548 25.1978C14.4165 25.936 14.2056 25.936 13.4556 25.1978L11.2524 22.9829C10.9946 22.7134 10.7251 22.6079 10.3618 22.6079H7.20948Z"
+                    fill="currentColor"
+                  />
+                  <path
+                    d="M10.3154 19.2681C10.585 19.2681 10.8193 19.1626 10.9951 18.9751L14.3115 15.647L17.6514 18.9751C17.8272 19.1509 18.0498 19.2681 18.3194 19.2681C18.835 19.2681 19.2569 18.8345 19.2569 18.3189C19.2569 18.0493 19.1631 17.8384 18.9756 17.6509L15.6475 14.3228L18.9873 10.9712C19.1865 10.772 19.2686 10.5728 19.2686 10.3149C19.2686 9.78759 18.8467 9.37744 18.3311 9.37744C18.085 9.37744 17.8858 9.47119 17.6865 9.6704L14.3115 13.0103L10.9717 9.68212C10.7959 9.49462 10.585 9.40087 10.3154 9.40087C9.7998 9.40087 9.37793 9.79931 9.37793 10.3267C9.37793 10.5845 9.48339 10.8071 9.65918 10.9829L12.9873 14.3228L9.65918 17.6626C9.48339 17.8384 9.37793 18.061 9.37793 18.3189C9.37793 18.8345 9.7998 19.2681 10.3154 19.2681Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                {searchQuery.trim()
+                  ? `no SF-Symbols for "${searchQuery}"`
+                  : `no ${selectedOption.toLowerCase()} SF-Symbols in ${category}`}
+              </div>
+            )}
 
-          {(searchQuery.length !== 0 || selectedOption !== "All"
-            ? filteredData
-            : streamData
-          )?.map((file, index) => {
-            return (
-              <div
-                className="Container flex flex-col gap-1 lg:gap-2 w-36 xl:w-36 h-auto"
-                key={index}
-              >
-                {!loading ? (
-                  <motion.div
-                    key={category}
-                    initial={{ opacity: 0, scale: 0.85 }}
+            {(loading || filteredNames.length > 0) && (
+              <div key={category}>
+                <h3 className="capitalize p-1.5 relative text-inherit text-center text-zinc-700 font-semibold duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex flex-col items-center gap-1 justify-center">
+                  <motion.span
+                    initial={{ opacity: 0, scale: 0.5 }}
                     animate={{ opacity: 1, scale: 1 }}
                   >
-                    <div className="svgContainer border relative overflow-hidden duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex items-center justify-center">
-                      <button
-                        onClick={() => {
-                          copyTextToClipboard(file.svgCode, file.svgName[0]);
-                        }}
-                        className="CopyButton absolute w-full h-1/2 bottom-0 flex items-center justify-center p-1"
-                      >
-                        <p className=" text-sm font-bold text-zinc-500  bg-zinc-200/30 hover:bg-teal-400/40 hover:text-zinc-800 w-full h-full rounded-lg flex items-center justify-center">
-                          {copied.isCopied && copied.name === file.svgName[0]
-                            ? "Copied!"
-                            : "Copy JSX"}
-                        </p>
-                      </button>
-                      <div className="w-fit svgs">
-                        {renderSvgCode(file.svgCode)}
-                      </div>
-                    </div>
-                    <p className="text-[0.8rem] h-10 text-zinc-500 font-medium truncate text-center mt-1.5">
-                      {file.svgName}
-                    </p>
-                  </motion.div>
-                ) : (
-                  <>
+                    {category}
+                  </motion.span>
+                  {!loading && (
+                    <motion.span
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1 }}
+                      className="text-zinc-600 bg-zinc-200 rounded-full px-2 py-0.5 text-xs"
+                    >
+                      {filteredNames.length} Symbols
+                    </motion.span>
+                  )}
+                  {selectedOption !== "All" && (
+                    <motion.span
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1 }}
+                      key={selectedOption}
+                      className="text-teal-700 mt-1 bg-teal-200 rounded-full px-2 py-0.5 text-xs"
+                    >
+                      {selectedOption}
+                    </motion.span>
+                  )}
+                </h3>
+                <div className="h-10 mt-1.5" />
+              </div>
+            )}
+
+            {loading
+              ? Array.from({ length: SKELETON_COUNT }, (_, idx) => (
+                  <div
+                    className="Container flex flex-col gap-1 lg:gap-2 w-36 xl:w-36 h-auto"
+                    key={`skeleton-${idx}`}
+                  >
                     <div className="svgContainer animate-pulse duration-1000 bg-slate-100 relative overflow-hidden rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex items-center justify-center">
                       <svg
                         fill="none"
                         strokeMiterlimit="10"
                         strokeWidth="5px"
-                        id="Layer_2"
-                        data-name="Layer 2"
                         xmlns="http://www.w3.org/2000/svg"
                         viewBox="0 0 117.3 121.51"
                         className="w-10 h-10"
                       >
-                        <g id="Layer_1-2" data-name="Layer 1">
-                          <g>
-                            <path
-                              stroke="#e2e5e8"
-                              className="cls-4"
-                              d="m111.75,81.03c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,93c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                            />
-                            <path
-                              stroke="#ced2d6"
-                              className="cls-2"
-                              d="m111.75,63.01c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,74.98c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                            />
-                            <path
-                              stroke="#d7dce0"
-                              className="cls-3"
-                              d="m111.75,46.53c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,58.5c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                            />
-                            <path
-                              stroke="#c3cad1"
-                              className="cls-1"
-                              d="m111.75,28.51c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,40.48c-5.7-3.29-5.73-8.68-.07-11.97L48.14,3.72c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
-                            />
-                          </g>
-                        </g>
+                        <path
+                          stroke="#e2e5e8"
+                          d="m111.75,81.03c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,93c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
+                        />
+                        <path
+                          stroke="#ced2d6"
+                          d="m111.75,63.01c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,74.98c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
+                        />
+                        <path
+                          stroke="#d7dce0"
+                          d="m111.75,46.53c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,58.5c-5.7-3.29-5.73-8.68-.07-11.97l42.67-24.79c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
+                        />
+                        <path
+                          stroke="#c3cad1"
+                          d="m111.75,28.51c5.7,3.29,5.73,8.68.07,11.97l-42.67,24.79c-5.66,3.29-14.97,3.29-20.66,0L5.54,40.48c-5.7-3.29-5.73-8.68-.07-11.97L48.14,3.72c5.66-3.29,14.96-3.29,20.66,0l42.94,24.79Z"
+                        />
                       </svg>
                     </div>
-                    <div className="svgContainer animate-pulse duration-1000 bg-slate-100 relative overflow-hidden rounded-xl w-36 h-5 xl:w-36 xl:h-5 mt-1 flex items-center justify-center"></div>
-                  </>
-                )}
-              </div>
-            );
-          })}
+                    <div className="svgContainer animate-pulse duration-1000 bg-slate-100 relative overflow-hidden rounded-xl w-36 h-5 xl:w-36 xl:h-5 mt-1" />
+                  </div>
+                ))
+              : visibleIcons.map((icon) => {
+                  const isActiveCopy = copied.name === icon.iconName;
+                  return (
+                    <motion.div
+                      key={icon.iconName}
+                      initial={{ opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      className="Container flex flex-col gap-1 lg:gap-2 w-36 xl:w-36 h-auto"
+                    >
+                      <div className="svgContainer border relative overflow-hidden duration-200 rounded-xl w-36 h-36 xl:w-36 xl:h-36 flex items-center justify-center">
+                        <button
+                          type="button"
+                          onClick={() => copyIconJsx(icon)}
+                          className="CopyButton absolute w-full h-1/2 bottom-0 flex items-center justify-center p-1"
+                        >
+                          <p className="text-sm font-bold text-zinc-600 bg-zinc-200/70 hover:bg-teal-400/50 hover:text-zinc-900 w-full h-full rounded-lg flex items-center justify-center">
+                            {isActiveCopy && copied.isCopied
+                              ? "Copied!"
+                              : isActiveCopy && copied.error
+                                ? "Failed"
+                                : "Copy JSX"}
+                          </p>
+                        </button>
+                        <div className="w-fit svgs text-zinc-900">
+                          <svg
+                            width="28"
+                            height="28"
+                            viewBox={icon.viewBox}
+                            fill="currentColor"
+                            xmlns="http://www.w3.org/2000/svg"
+                            aria-hidden="true"
+                          >
+                            {icon.svgPathData.map((path, pathIdx) => (
+                              <path
+                                key={pathIdx}
+                                d={path.d}
+                                fill={path.fill}
+                                fillOpacity={path.fillOpacity}
+                              />
+                            ))}
+                          </svg>
+                        </div>
+                      </div>
+                      <p className="text-[0.8rem] h-10 text-zinc-500 font-medium truncate text-center mt-1.5">
+                        {icon.sourceName}
+                      </p>
+                    </motion.div>
+                  );
+                })}
 
-          <div ref={lastItem}>
-            <div className="bg-transparent w-36 h-36 xl:w-36 xl:h-36"></div>
-            <div className="h-10 mt-1.5" />
+            {loadingMore &&
+              Array.from({ length: 7 }, (_, idx) => (
+                <div
+                  key={`more-skeleton-${idx}`}
+                  className="flex flex-col gap-1 lg:gap-2 w-36 h-auto"
+                >
+                  <div className="animate-pulse bg-slate-100 rounded-xl w-36 h-36" />
+                  <div className="animate-pulse bg-slate-100 rounded-xl w-36 h-5 mt-1" />
+                </div>
+              ))}
+
+            <div ref={lastItemRef} aria-hidden="true">
+              <div className="bg-transparent w-36 h-12" />
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <hr />
@@ -570,11 +676,11 @@ function App() {
       </footer>
 
       <motion.button
-        onClick={() => {
-          window.scrollTo(0, 0);
-        }}
+        type="button"
+        aria-label="Back to top"
+        onClick={() => window.scrollTo(0, 0)}
         style={{ scale }}
-        className="backToTop overflow-hidden fixed duration-300  w-11 h-11 lg:w-12 lg:h-12 flex flex-col items-center justify-center outline outline-1 outline-zinc-400 bg-teal-200 cursor-pointer rounded-full bottom-3 right-3"
+        className="backToTop overflow-hidden fixed duration-300 w-11 h-11 lg:w-12 lg:h-12 flex flex-col items-center justify-center outline outline-1 outline-zinc-400 bg-teal-200 cursor-pointer rounded-full bottom-3 right-3"
       >
         <svg
           viewBox="0 0 28 28"

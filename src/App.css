@@ -33,7 +33,8 @@
   transition: all 0.25s ease-in-out;
 }
 
-.Container .svgContainer:hover .CopyButton {
+.Container .svgContainer:hover .CopyButton,
+.Container .svgContainer:focus-within .CopyButton {
   scale: 1;
   opacity: 1;
 }
