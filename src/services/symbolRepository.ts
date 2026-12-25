@@ -423,6 +423,36 @@ export function isFilledIcon(iconName: string): boolean {
   return FILLED_RE.test(iconName);
 }
 
+export function getBrandAlias(iconName: string): string | null {
+  if (/^sfBrand[A-Z0-9]/.test(iconName)) {
+    return `sf${iconName.slice(7)}`;
+  }
+  return null;
+}
+
+export function getCanonicalBrandName(iconName: string): string | null {
+  if (
+    /^sf[A-Z0-9]/.test(iconName) &&
+    !/^sfBrand[A-Z0-9]/.test(iconName)
+  ) {
+    return `sfBrand${iconName.slice(2)}`;
+  }
+  return null;
+}
+
+export function buildCanonicalBrandAliases(
+  mappings: CategoryMappings
+): Record<string, string> {
+  const aliases: Record<string, string> = {};
+  const brands = mappings.brands;
+  if (!Array.isArray(brands)) return aliases;
+  for (const brandName of brands) {
+    const alias = getBrandAlias(brandName);
+    if (alias) aliases[alias] = brandName;
+  }
+  return aliases;
+}
+
 export function resolveSymbolBySourceName(
   allIconNames: string[],
   sourceName: string
@@ -439,7 +469,29 @@ export function resolveSymbolBySourceName(
       return name;
     }
   }
-  // Exact camelCase iconName fallback (e.g. /symbol/sfHeart)
+  // Exact camelCase iconName fallback (e.g. /symbol/sfHeart or /symbol/sfGithub)
   const exact = allIconNames.find((n) => n.toLowerCase() === target);
-  return exact ?? null;
+  if (exact) return exact;
+
+  // Unprefixed brand alias fallback (e.g. /symbol/github or /symbol/sfGithub -> sfBrandGithub)
+  const allSet = new Set(allIconNames.map((n) => n.toLowerCase()));
+  for (const name of allIconNames) {
+    const alias = getBrandAlias(name);
+    if (alias && alias.toLowerCase() === target) {
+      return name;
+    }
+    if (
+      /^sfBrand[A-Z0-9]/.test(name) &&
+      toDisplayName(`sf${name.slice(7)}`) === target
+    ) {
+      return name;
+    }
+  }
+  const possibleBrand = target.startsWith("sf")
+    ? `sfbrand${target.slice(2)}`
+    : `sfbrand${target}`;
+  if (allSet.has(possibleBrand)) {
+    return allIconNames.find((n) => n.toLowerCase() === possibleBrand) ?? null;
+  }
+  return null;
 }

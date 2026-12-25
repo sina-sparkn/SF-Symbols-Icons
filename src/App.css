@@ -45,27 +45,13 @@
     background-color 0.2s ease;
 }
 
-.symbol-card:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--card-shadow-hover);
-  transform: translateY(-3px);
-}
-
 .symbol-card[data-selected="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-.symbol-card:focus-within {
-  border-color: var(--accent);
-}
-
 .symbol-card .symbol-glyph {
   transition: transform 0.32s var(--ease-spring);
-}
-
-.symbol-card:hover .symbol-glyph {
-  transform: scale(1.08);
 }
 
 .symbol-card .quick-copy {
@@ -79,8 +65,6 @@
   will-change: transform;
 }
 
-.symbol-card:hover .quick-copy,
-.symbol-card:focus-within .quick-copy,
 .quick-copy[data-copied="true"] {
   transform: translateY(0);
   pointer-events: auto;
@@ -92,10 +76,36 @@
   transition: opacity 0.2s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.symbol-card:hover .card-action-btn,
-.symbol-card:focus-within .card-action-btn,
 .card-action-btn[data-active="true"] {
   opacity: 1;
+}
+
+/* Gate hover and keyboard-only focus effects so clicks/taps never leave cards stuck */
+@media (hover: hover) and (pointer: fine) {
+  .symbol-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--card-shadow-hover);
+    transform: translateY(-3px);
+  }
+
+  .symbol-card:has(:focus-visible) {
+    border-color: var(--accent);
+  }
+
+  .symbol-card:hover .symbol-glyph {
+    transform: scale(1.08);
+  }
+
+  .symbol-card:hover .quick-copy,
+  .symbol-card:has(:focus-visible) .quick-copy {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .symbol-card:hover .card-action-btn,
+  .symbol-card:has(:focus-visible) .card-action-btn {
+    opacity: 1;
+  }
 }
 
 @media (hover: none) {

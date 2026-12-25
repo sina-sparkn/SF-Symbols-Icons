@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COLOR_TTL_MS, DEFAULT_TINT_COLOR } from "@/constants/symbols";
+import {
+  COLOR_TTL_MS,
+  DEFAULT_TINT_COLOR,
+  MAX_BULK_EXPORT_COUNT,
+} from "@/constants/symbols";
 import { useLibraryStore } from "@/store/library";
 import { usePreferencesStore } from "@/store/preferences";
 import { useSearchStore } from "@/store/search";
@@ -90,6 +94,15 @@ describe("domain stores", () => {
 
     lib.toggleBulkSelected("sfStar");
     expect(useLibraryStore.getState().bulkSelected).toEqual(["sfStar"]);
+    const many = Array.from({ length: 40 }, (_, i) => `sfBulk${i}`);
+    lib.selectAllBulk(many);
+    expect(useLibraryStore.getState().bulkSelected).toHaveLength(
+      MAX_BULK_EXPORT_COUNT
+    );
+    lib.toggleBulkSelected("sfExtraBeyondCap");
+    expect(useLibraryStore.getState().bulkSelected).toHaveLength(
+      MAX_BULK_EXPORT_COUNT
+    );
     lib.clearBulkSelected();
     expect(useLibraryStore.getState().bulkSelected).toEqual([]);
   });

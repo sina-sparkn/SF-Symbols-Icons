@@ -1,4 +1,8 @@
-import { computeOpticalDimensions, parseViewBox } from "@/lib/svg/metrics";
+import {
+  computeOpticalDimensions,
+  formatViewBox,
+  getEffectiveViewBox,
+} from "@/lib/svg/metrics";
 import type { SymbolIcon } from "@/types/symbol";
 
 export function GlyphSvg({
@@ -12,14 +16,15 @@ export function GlyphSvg({
   color?: string;
   className?: string;
 }) {
-  const vb = parseViewBox(icon.viewBox);
-  const { width, height } = computeOpticalDimensions(icon.viewBox, size);
+  const vb = getEffectiveViewBox(icon);
+  const vbString = formatViewBox(vb);
+  const { width, height } = computeOpticalDimensions(vbString, size);
 
   return (
     <svg
       width={width}
       height={height}
-      viewBox={`${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`}
+      viewBox={vbString}
       fill={color ?? "currentColor"}
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"

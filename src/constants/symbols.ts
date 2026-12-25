@@ -1,30 +1,35 @@
 export const Categories = [
-  "arrows",
-  "communication",
-  "privacy & security",
-  "weather",
-  "maps",
-  "time",
-  "health",
-  "shapes",
-  "objects & tools",
-  "human",
-  "devices",
-  "camera & photos",
-  "gaming",
-  "connectivity",
-  "transportation",
   "accessibility",
-  "home",
-  "fitness",
-  "nature",
-  "editing",
-  "media",
-  "keyboard",
+  "arrows",
+  "automotive",
+  "brands",
+  "camera & photos",
   "commerce",
+  "communication",
+  "connectivity",
+  "devices",
+  "draw",
+  "editing",
+  "fitness",
+  "gaming",
+  "health",
+  "home",
+  "human",
   "indices",
+  "keyboard",
+  "maps",
   "math",
+  "media",
+  "nature",
+  "objects & tools",
+  "privacy & security",
+  "shapes",
   "text formatting",
+  "time",
+  "transportation",
+  "variable",
+  "weather",
+  "what's new",
 ].sort();
 
 // Upstream @bradleyhodges/sfsymbols categoryMappings keys (note upstream typo "indicies")
@@ -33,6 +38,7 @@ export const CategoryKeyMap: Record<string, string> = {
   "objects & tools": "objects__tools",
   "privacy & security": "privacy__security",
   "text formatting": "text_formatting",
+  "what's new": "whats_new",
   indices: "indicies",
 };
 
@@ -50,6 +56,7 @@ export function formatCategoryLabel(raw: string): string {
 export function slugifyCategory(category: string): string {
   return category
     .toLowerCase()
+    .replace(/['’]/g, "")
     .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
@@ -79,6 +86,7 @@ export const DEFAULT_TINT_COLOR = INSPECTOR_SWATCHES[0].value;
 export const DEFAULT_CATEGORY = "accessibility";
 export const SKELETON_COUNT = 18;
 export const ITEMS_PER_PAGE = 42;
+export const MAX_BULK_EXPORT_COUNT = 25;
 export const COLOR_TTL_MS = 24 * 60 * 60 * 1000;
 export const SUGGESTED_SEARCHES = [
   "heart",

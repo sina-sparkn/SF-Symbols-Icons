@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { MAX_BULK_EXPORT_COUNT } from "@/constants/symbols";
 
 const MAX_RECENT = 24;
 const MAX_COLLECTIONS = 20;
@@ -152,6 +153,9 @@ export const useLibraryStore = create<LibraryState>()(
       toggleBulkSelected: (iconName) =>
         set((s) => {
           const exists = s.bulkSelected.includes(iconName);
+          if (!exists && s.bulkSelected.length >= MAX_BULK_EXPORT_COUNT) {
+            return { bulkMode: true };
+          }
           const next = exists
             ? s.bulkSelected.filter((n) => n !== iconName)
             : [...s.bulkSelected, iconName];
@@ -161,7 +165,10 @@ export const useLibraryStore = create<LibraryState>()(
       selectAllBulk: (iconNames) =>
         set((s) => ({
           bulkMode: true,
-          bulkSelected: sanitizeNames([...s.bulkSelected, ...iconNames], 500),
+          bulkSelected: sanitizeNames(
+            [...s.bulkSelected, ...iconNames],
+            MAX_BULK_EXPORT_COUNT
+          ),
         })),
 
       clearBulkSelected: () => set({ bulkSelected: [], bulkMode: false }),

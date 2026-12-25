@@ -8,7 +8,7 @@ import {
 } from "@/constants/symbols";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { findRelatedSymbols } from "@/lib/search/searchEngine";
-import { loadIcons } from "@/services/symbolRepository";
+import { getBrandAlias, loadIcons } from "@/services/symbolRepository";
 import { toJsx, toSvg } from "@/services/export";
 import type { SymbolCollection } from "@/store/library";
 import type { InspectorSurface, SymbolIcon } from "@/types/symbol";
@@ -388,7 +388,8 @@ export function InspectorDrawer({
 
       <aside
         ref={panelRef}
-        className="will-change-transform absolute inset-y-0 right-0 w-full max-w-[520px] bg-[var(--surface)] border-l border-[var(--line)] shadow-[-24px_0_64px_-24px_rgba(0,0,0,0.3)] flex flex-col overflow-hidden"
+        tabIndex={-1}
+        className="will-change-transform absolute inset-y-0 right-0 w-full max-w-[520px] bg-[var(--surface)] border-l border-[var(--line)] shadow-[-24px_0_64px_-24px_rgba(0,0,0,0.3)] flex flex-col overflow-hidden focus:outline-none"
       >
         {selectedIcon && (
           <>
@@ -730,6 +731,7 @@ export function InspectorDrawer({
               {(selectedIcon.categories?.length ||
                 selectedIcon.family ||
                 selectedIcon.style ||
+                getBrandAlias(selectedIcon.iconName) ||
                 selectedIcon.keywords?.length) && (
                 <div className="shrink-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 flex flex-col gap-3 text-xs">
                   <div className="grid grid-cols-2 gap-2">
@@ -750,6 +752,16 @@ export function InspectorDrawer({
                         </span>
                         <span className="font-mono-code text-[var(--ink)]">
                           {selectedIcon.style}
+                        </span>
+                      </div>
+                    )}
+                    {getBrandAlias(selectedIcon.iconName) && (
+                      <div>
+                        <span className="text-[var(--muted)] block text-[11px]">
+                          Alias
+                        </span>
+                        <span className="font-mono-code text-[var(--ink)]">
+                          {getBrandAlias(selectedIcon.iconName)}
                         </span>
                       </div>
                     )}

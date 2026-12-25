@@ -6,6 +6,7 @@ import "./App.css";
 import {
   CategoryKeyMap,
   ITEMS_PER_PAGE,
+  MAX_BULK_EXPORT_COUNT,
   SKELETON_COUNT,
 } from "@/constants/symbols";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -732,9 +733,15 @@ function SymbolsApp({
 
   const handleExportZip = useCallback(async () => {
     if (bulkSelected.length === 0 || exportingZip) return;
+    const cappedSelection = bulkSelected.slice(0, MAX_BULK_EXPORT_COUNT);
+    if (bulkSelected.length > MAX_BULK_EXPORT_COUNT) {
+      showToast(
+        `Export capped at ${MAX_BULK_EXPORT_COUNT} symbols per archive under Apple licensing terms`
+      );
+    }
     setExportingZip(true);
     try {
-      const res = await loadIconsBatch(bulkSelected);
+      const res = await loadIconsBatch(cappedSelection);
       if (res.loaded.length === 0) {
         showToast("Could not load selected symbols", true);
         return;
@@ -1009,7 +1016,19 @@ function SymbolsApp({
                           wasFav ? "Removed favorite" : "Saved to favorites"
                         );
                       }}
-                      onToggleBulk={toggleBulkSelected}
+                      onToggleBulk={(name) => {
+                        if (
+                          !bulkSet.has(name) &&
+                          bulkSelected.length >= MAX_BULK_EXPORT_COUNT
+                        ) {
+                          showToast(
+                            `Maximum ${MAX_BULK_EXPORT_COUNT} symbols per bulk export (Apple licensing limit)`,
+                            true
+                          );
+                          return;
+                        }
+                        toggleBulkSelected(name);
+                      }}
                     />
                   ))}
 
@@ -1042,9 +1061,25 @@ function SymbolsApp({
           visibleCount={visibleIcons.length}
           collections={collections}
           exporting={exportingZip}
-          onSelectVisible={() =>
-            selectAllBulk(visibleIcons.map((i) => i.iconName))
-          }
+          onSelectVisible={() => {
+            const remaining = MAX_BULK_EXPORT_COUNT - bulkSelected.length;
+            if (remaining <= 0) {
+              showToast(
+                `Maximum ${MAX_BULK_EXPORT_COUNT} symbols per bulk export (Apple licensing limit)`,
+                true
+              );
+              return;
+            }
+            const next = visibleIcons
+              .map((i) => i.iconName)
+              .filter((n) => !bulkSet.has(n));
+            if (next.length > remaining) {
+              showToast(
+                `Selected up to ${MAX_BULK_EXPORT_COUNT} symbols (export cap)`
+              );
+            }
+            selectAllBulk(next.slice(0, remaining));
+          }}
           onCopyNames={() => void handleCopyBulkNames()}
           onExportZip={() => void handleExportZip()}
           onAddToCollection={(colId) => {

@@ -90,6 +90,26 @@ pre,
   outline-offset: 2px;
 }
 
+button,
+a,
+[role="button"],
+[role="switch"],
+[role="tab"],
+summary {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  button:focus:not(:focus-visible),
+  a:focus:not(:focus-visible),
+  [role="button"]:focus:not(:focus-visible),
+  [role="switch"]:focus:not(:focus-visible),
+  [role="tab"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
 /* Skip link for keyboard navigation */
 .skip-link {
   position: fixed;

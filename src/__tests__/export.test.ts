@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getEffectiveViewBox } from "@/lib/svg/metrics";
 import {
   buildZipBlob,
   crc32,
@@ -68,5 +69,48 @@ describe("export utilities", () => {
     expect(view.getUint32(0, true)).toBe(0x04034b50); // Local file header signature
     expect(view.getUint32(buffer.byteLength - 22, true)).toBe(0x06054b50); // EOCD
     expect(view.getUint16(buffer.byteLength - 12, true)).toBe(2); // entry count
+  });
+
+  it("expands overflowing viewBox bounds without altering normal icons", () => {
+    const clipped = {
+      iconName: "sfBrandFediverse",
+      sourceName: "fediverse",
+      viewBox: "0 0 100 100",
+      svgPathData: [{ d: "M10 -10 L112 50 L50 110 Z" }],
+    };
+    const fixed = getEffectiveViewBox(clipped);
+    expect(fixed.minY).toBeLessThan(-10);
+    expect(fixed.minX + fixed.width).toBeGreaterThan(112);
+    expect(fixed.minY + fixed.height).toBeGreaterThan(110);
+    expect(fixed.minX).toBe(0); // non-overflowing side unchanged
+
+    const svg = toSvg(clipped, { size: 48, color: "#0B1A17" });
+    expect(svg).not.toContain('viewBox="0 0 100 100"');
+
+    const normal = {
+      iconName: "sfBox",
+      sourceName: "box",
+      viewBox: "0 0 20 20",
+      svgPathData: [{ d: "M2 2 H18 V18 H2 Z" }],
+    };
+    expect(getEffectiveViewBox(normal)).toEqual({
+      minX: 0,
+      minY: 0,
+      width: 20,
+      height: 20,
+    });
+  });
+
+  it("parses compact SVG arc flags without clipping", () => {
+    const arcIcon = {
+      iconName: "sfArc",
+      sourceName: "arc",
+      viewBox: "0 0 20 20",
+      svgPathData: [{ d: "M10 0a12 12 0 010 24a12 12 0 010-24z" }],
+    };
+    const vb = getEffectiveViewBox(arcIcon);
+    expect(vb.minX).toBeLessThan(-2);
+    expect(vb.minX + vb.width).toBeGreaterThan(22);
+    expect(vb.minY + vb.height).toBeGreaterThan(24);
   });
 });

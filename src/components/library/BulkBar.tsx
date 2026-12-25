@@ -1,3 +1,4 @@
+import { MAX_BULK_EXPORT_COUNT } from "@/constants/symbols";
 import type { SymbolCollection } from "@/store/library";
 
 type BulkBarProps = {
@@ -23,6 +24,9 @@ export function BulkBar({
   onAddToCollection,
   onClear,
 }: BulkBarProps) {
+  const atLimit = selectedCount >= MAX_BULK_EXPORT_COUNT;
+  const remaining = Math.max(0, MAX_BULK_EXPORT_COUNT - selectedCount);
+
   return (
     <div
       role="region"
@@ -30,17 +34,21 @@ export function BulkBar({
       className="fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 pointer-events-none"
     >
       <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2.5 rounded-2xl border border-[var(--line-strong)] bg-[var(--surface-elevated)] backdrop-blur-xl shadow-[0_20px_50px_-16px_rgba(0,0,0,0.35)]">
-        <span className="text-xs font-semibold text-[var(--ink)] px-1.5 tabular-nums whitespace-nowrap">
-          {selectedCount} selected
+        <span
+          title={`Limited to ${MAX_BULK_EXPORT_COUNT} symbols per export under Apple's licensing terms`}
+          className="text-xs font-semibold text-[var(--ink)] px-1.5 tabular-nums whitespace-nowrap"
+        >
+          {selectedCount}/{MAX_BULK_EXPORT_COUNT} selected
         </span>
 
         {visibleCount > 0 && (
           <button
             type="button"
+            disabled={atLimit}
             onClick={onSelectVisible}
-            className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] transition-colors whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40 transition-colors whitespace-nowrap"
           >
-            Select visible ({visibleCount})
+            Select visible ({Math.min(visibleCount, remaining)})
           </button>
         )}
 

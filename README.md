@@ -8,10 +8,10 @@ A minimal web app for browsing, searching, inspecting, and exporting SF Symbols 
 
 ## Features
 
-- Browse 7,500+ symbols across 26 categories with infinite scroll and shareable URLs (`/`, `/category/:slug`, `/symbol/:name`)
+- Browse 7,502 unique symbols (8,111 module exports including 609 unprefixed brand aliases) across all 31 upstream categories with infinite scroll and shareable URLs (`/`, `/category/:slug`, `/symbol/:name`)
 - Weighted search engine with precomputed index, synonym expansion, typo tolerance, match highlighting, recent searches, and category/global scope toggle
 - Interactive optical specimen preview and accessible modal inspector (focus trap, light/dark/transparent surfaces, multi-size strip, verified upstream metadata, variants & related symbols, side-by-side compare)
-- Favorites, recent history, named collections, and bulk selection with one-click **ZIP** export (zero-dependency archive with SVG + JSX + `NOTICE.txt`)
+- Favorites, recent history, named collections, and bulk selection with one-click **ZIP** export (capped at **25 symbols per archive** to respect Apple's licensing terms; zero-dependency archive with SVG + JSX + `NOTICE.txt`)
 - One-click **Copy JSX**, **Copy SVG**, **Copy name**, **Save SVG**, and **Save PNG** (configurable size & alpha)
 - Light and dark mode with semantic CSS tokens, global tint cascade (24-hour persisted TTL), and comfortable/compact grid density
 - Reliable jsDelivr CDN loading (`@bradleyhodges/sfsymbols@8.1.3`) with request deduplication, concurrency limits, timeouts, exponential backoff retries, partial-failure banners, bounded local cache, and a production Service Worker
@@ -54,6 +54,9 @@ npm run preview    # Preview production build
 
 > **Important:** App source code, the npm wrapper package, and the SF Symbols artwork are governed by different terms.
 
-- **Application source code:** Built by [Sina Zare](https://github.com/sina-sparkn). No repository `LICENSE` file is currently present; add one before assuming open-source redistribution terms.
+- **Application source code:** Built by [Sina Zare](https://github.com/sina-sparkn). See [`LICENSE`](./LICENSE) for the repository MIT license file.
 - **Upstream wrapper package:** [`@bradleyhodges/sfsymbols`](https://github.com/bradleyhodges/sfsymbols/blob/main/LICENSE) is published under the MIT License.
 - **SF Symbols artwork:** Copyright Apple Inc. The upstream package README explicitly warns that Apple SF Symbols are licensed for use **only on Apple platforms** under the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf). Non-Apple-platform redistribution of exported SVG/JSX/PNG artwork is **not** clearly permitted by Apple's license.
+
+> [!NOTE]
+> No icon archive is committed to this repository or served as a single bulk download. Symbols are loaded individually on demand from the versioned upstream CDN, and bulk ZIP exports are capped at 25 symbols per archive (`extracted-icons/` is gitignored for local inspection only).

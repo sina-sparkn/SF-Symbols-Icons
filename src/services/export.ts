@@ -1,4 +1,8 @@
-import { computeSquareFitDimensions, parseViewBox } from "@/lib/svg/metrics";
+import {
+  computeSquareFitDimensions,
+  formatViewBox,
+  getEffectiveViewBox,
+} from "@/lib/svg/metrics";
 import type { SymbolIcon } from "@/types/symbol";
 
 export type ExportOptions = {
@@ -53,8 +57,9 @@ export function toJsx(icon: SymbolIcon, options: number | ExportOptions = 24, le
   const size = sanitizeExportSize(opts.size, 24);
   const color = sanitizeExportColor(opts.color, "currentColor");
   const bg = resolveBackground(opts.background);
-  const vb = parseViewBox(icon.viewBox);
-  const dims = computeSquareFitDimensions(icon.viewBox, size);
+  const vb = getEffectiveViewBox(icon);
+  const vbString = formatViewBox(vb);
+  const dims = computeSquareFitDimensions(vbString, size);
 
   const bgRect = bg
     ? `  <rect x="${vb.minX}" y="${vb.minY}" width="${vb.width}" height="${vb.height}" fill="${escapeXmlAttr(bg)}" />\n`
@@ -71,7 +76,7 @@ export function toJsx(icon: SymbolIcon, options: number | ExportOptions = 24, le
     })
     .join("\n");
 
-  return `<svg\n  width="${dims.width}"\n  height="${dims.height}"\n  viewBox="${vb.minX} ${vb.minY} ${vb.width} ${vb.height}"\n  fill="${escapeXmlAttr(color)}"\n  xmlns="http://www.w3.org/2000/svg"\n>\n${bgRect}${paths}\n</svg>`;
+  return `<svg\n  width="${dims.width}"\n  height="${dims.height}"\n  viewBox="${vbString}"\n  fill="${escapeXmlAttr(color)}"\n  xmlns="http://www.w3.org/2000/svg"\n>\n${bgRect}${paths}\n</svg>`;
 }
 
 export function toSvg(icon: SymbolIcon, options: number | ExportOptions = 24, legacyColor = "#0B1A17"): string {
@@ -82,8 +87,9 @@ export function toSvg(icon: SymbolIcon, options: number | ExportOptions = 24, le
   const size = sanitizeExportSize(opts.size, 24);
   const color = sanitizeExportColor(opts.color, "#0B1A17");
   const bg = resolveBackground(opts.background);
-  const vb = parseViewBox(icon.viewBox);
-  const dims = computeSquareFitDimensions(icon.viewBox, size);
+  const vb = getEffectiveViewBox(icon);
+  const vbString = formatViewBox(vb);
+  const dims = computeSquareFitDimensions(vbString, size);
 
   const bgRect = bg
     ? `  <rect x="${vb.minX}" y="${vb.minY}" width="${vb.width}" height="${vb.height}" fill="${escapeXmlAttr(bg)}" />\n`
@@ -100,7 +106,7 @@ export function toSvg(icon: SymbolIcon, options: number | ExportOptions = 24, le
     })
     .join("\n");
 
-  return `<svg width="${dims.width}" height="${dims.height}" viewBox="${vb.minX} ${vb.minY} ${vb.width} ${vb.height}" fill="${escapeXmlAttr(color)}" xmlns="http://www.w3.org/2000/svg">\n${bgRect}${paths}\n</svg>`;
+  return `<svg width="${dims.width}" height="${dims.height}" viewBox="${vbString}" fill="${escapeXmlAttr(color)}" xmlns="http://www.w3.org/2000/svg">\n${bgRect}${paths}\n</svg>`;
 }
 
 export async function exportPngBlob(

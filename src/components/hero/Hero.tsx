@@ -260,22 +260,25 @@ export function Hero({
           onPointerEnter={() => setIsHovered(true)}
           onPointerLeave={() => setIsHovered(false)}
           onClick={() => {
-            void cycleRandom();
+            if (heroIcon) onOpenInspector(heroIcon);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              void cycleRandom();
+              if (heroIcon) onOpenInspector(heroIcon);
             }
           }}
           role="button"
           tabIndex={0}
+          aria-disabled={!heroIcon}
           aria-label={
             heroIcon
-              ? `Preview next specimen glyph (showing ${heroIcon.sourceName})`
+              ? `Inspect ${heroIcon.sourceName}`
               : "Optical glyph specimen preview"
           }
-          className="specimen-stage drafting-canvas relative w-full max-w-[390px] rounded-2xl border border-[var(--line)] shadow-[var(--plate-shadow)] overflow-hidden cursor-pointer select-none flex flex-col"
+          className={`specimen-stage drafting-canvas relative w-full max-w-[390px] rounded-2xl border border-[var(--line)] shadow-[var(--plate-shadow)] overflow-hidden select-none flex flex-col ${
+            heroIcon ? "cursor-pointer" : "cursor-default"
+          }`}
         >
           <div className="relative flex-1 min-h-[210px] sm:min-h-[240px] flex items-center justify-center">
             <span className="pointer-events-none absolute top-3.5 left-3.5 w-3 h-3 border-t border-l border-[var(--line-strong)]" />
@@ -308,7 +311,7 @@ export function Hero({
             >
               {heroIcon?.sourceName ?? "loading"}
             </span>
-            <span className="text-[var(--muted)] shrink-0">Click to cycle</span>
+            <span className="text-[var(--muted)] shrink-0">Click to inspect</span>
           </div>
         </div>
       </div>

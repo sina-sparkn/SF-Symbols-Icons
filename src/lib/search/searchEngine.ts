@@ -1,5 +1,9 @@
 import { formatCategoryLabel } from "@/constants/symbols";
-import { getCachedIcon, toDisplayName } from "@/services/symbolRepository";
+import {
+  getBrandAlias,
+  getCachedIcon,
+  toDisplayName,
+} from "@/services/symbolRepository";
 import type { CategoryMappings, SymbolIcon } from "@/types/symbol";
 
 // Common intent/synonym mappings -> Apple SF Symbols canonical terms
@@ -207,6 +211,11 @@ export function buildSymbolIndex(
     const segments = display.split(".").filter(Boolean);
     const categories = categoryByName.get(name) ?? [];
     const keywords = (cached?.keywords ?? []).map((k) => k.toLowerCase());
+    const alias = getBrandAlias(name);
+    if (alias) {
+      const aliasLower = alias.toLowerCase();
+      if (!keywords.includes(aliasLower)) keywords.push(aliasLower);
+    }
     index.set(name, {
       iconName: name,
       display,

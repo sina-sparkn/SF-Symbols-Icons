@@ -92,10 +92,13 @@ describe("symbolRepository", () => {
     expect(res.failed).toHaveLength(0);
   });
 
-  it("resolves source names cleanly for /symbol/:name routes", () => {
-    const names = ["sfHeart", "sfArrowRight", "sfSunMaxFill"];
+  it("resolves source names and brand aliases cleanly for /symbol/:name routes", () => {
+    const names = ["sfHeart", "sfArrowRight", "sfSunMaxFill", "sfBrandGithub"];
     expect(resolveSymbolBySourceName(names, "arrow.right")).toBe("sfArrowRight");
     expect(resolveSymbolBySourceName(names, "HEART")).toBe("sfHeart");
+    expect(resolveSymbolBySourceName(names, "sfGithub")).toBe("sfBrandGithub");
+    expect(resolveSymbolBySourceName(names, "github")).toBe("sfBrandGithub");
+    expect(resolveSymbolBySourceName(names, "brand.github")).toBe("sfBrandGithub");
     expect(resolveSymbolBySourceName(names, "nonexistent")).toBeNull();
   });
 });

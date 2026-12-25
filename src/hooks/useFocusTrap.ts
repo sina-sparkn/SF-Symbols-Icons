@@ -9,6 +9,26 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(", ");
 
+let lastInputWasKeyboard = false;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      lastInputWasKeyboard = false;
+    },
+    { capture: true, passive: true }
+  );
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Tab" || e.key === "Enter" || e.key === " ") {
+        lastInputWasKeyboard = true;
+      }
+    },
+    { capture: true, passive: true }
+  );
+}
+
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   backgroundRef: RefObject<HTMLElement | null>,
@@ -17,6 +37,7 @@ export function useFocusTrap(
   useEffect(() => {
     if (!isOpen) return;
 
+    const openedByKeyboard = lastInputWasKeyboard;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const background = backgroundRef.current;
 
@@ -28,6 +49,11 @@ export function useFocusTrap(
     const focusTimer = window.setTimeout(() => {
       const container = containerRef.current;
       if (!container) return;
+      if (!openedByKeyboard) {
+        // Keep focus inside the modal without visually ringing a button after pointer clicks
+        container.focus({ preventScroll: true });
+        return;
+      }
       const focusables = Array.from(
         container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
       ).filter((el) => el.offsetParent !== null);
@@ -71,7 +97,12 @@ export function useFocusTrap(
         background.removeAttribute("aria-hidden");
         background.removeAttribute("inert");
       }
-      if (previouslyFocused && document.contains(previouslyFocused)) {
+      if (
+        openedByKeyboard &&
+        lastInputWasKeyboard &&
+        previouslyFocused &&
+        document.contains(previouslyFocused)
+      ) {
         previouslyFocused.focus({ preventScroll: true });
       }
     };

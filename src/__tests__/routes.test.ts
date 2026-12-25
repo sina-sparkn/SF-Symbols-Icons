@@ -18,6 +18,18 @@ describe("routes", () => {
       expect(cat.category).toBe("camera & photos");
     }
 
+    const whatsNew = parseRoute("/category/whats-new");
+    expect(whatsNew.kind).toBe("home");
+    if (whatsNew.kind === "home") {
+      expect(whatsNew.category).toBe("what's new");
+    }
+
+    const brands = parseRoute("/category/brands");
+    expect(brands.kind).toBe("home");
+    if (brands.kind === "home") {
+      expect(brands.category).toBe("brands");
+    }
+
     const sym = parseRoute("/symbol/arrow.right");
     expect(sym.kind).toBe("home");
     if (sym.kind === "home") {
