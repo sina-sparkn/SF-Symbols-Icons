@@ -14,7 +14,7 @@ A minimal web app for browsing, searching, inspecting, and exporting SF Symbols 
 - Favorites, recent history, named collections, and bulk selection with one-click **ZIP** export (capped at **25 symbols per archive** to respect Apple's licensing terms; zero-dependency archive with SVG + JSX + `NOTICE.txt`)
 - One-click **Copy JSX**, **Copy SVG**, **Copy name**, **Save SVG**, and **Save PNG** (configurable size & alpha)
 - Light and dark mode with semantic CSS tokens, global tint cascade (24-hour persisted TTL), and comfortable/compact grid density
-- Reliable jsDelivr CDN loading (`@bradleyhodges/sfsymbols@8.1.3`) with request deduplication, concurrency limits, timeouts, exponential backoff retries, partial-failure banners, bounded local cache, and a production Service Worker
+- Reliable jsDelivr CDN loading (`@bradleyhodges/sfsymbols@8.1.3`) with request deduplication, concurrency limits, timeouts, exponential backoff retries, partial-failure banners, and bounded local cache
 
 ## Stack
 
